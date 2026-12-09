@@ -345,8 +345,8 @@ export class SourceRegistry {
 	sourcesFor(controller: InternalQueryController): Resolved | null {
 		const refs = this.references(controller);
 		if (!refs) return null;
-		const from = controller.sourcePath || '';
-		const owner = controller.query?.file?.path ?? from;
+		const owner = controller.query?.file?.path ?? controller.currentFile?.path ?? controller.sourcePath ?? '';
+		const from = owner;
 		const base = this.baseOptions(controller);
 		const options = base.declared ? base.options : NO_OPTIONS;
 		const claim = base.declared ? owner : null;
