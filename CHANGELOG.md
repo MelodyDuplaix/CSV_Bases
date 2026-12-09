@@ -1,5 +1,17 @@
 # Changelog
 
+## Non publié
+- Formulaire d'une ligne : éditeurs natifs du panneau Propriétés (date, date et heure, liste, case à cocher, nombre, texte avec liens), suggestion des valeurs de la colonne, icône de type par champ. Ses modifications rejoignent l'historique Ctrl+Z de la vue.
+- Écriture fidèle : seules les cellules modifiées sont réécrites ; zéros initiaux et grands identifiants restent du texte.
+- Sans identifiant unique, l'écriture est refusée si la ligne a changé dans le fichier depuis son chargement.
+- Les listes font l'aller-retour (colonnes de type liste).
+- Réglage « Créer une colonne pour une propriété inconnue », et notice à chaque colonne ajoutée.
+- `csvOptions` dans le `.base` : colonne identifiant, séparateur de liste, types forcés par colonne.
+- Renommer ou déplacer une source met à jour la clé `csv:` des fichiers `.base`.
+- Sources chargées à la demande (seulement celles citées par une base) ; source introuvable signalée (notice + icône du bouton).
+- Détection du délimiteur insensible aux séparateurs entre guillemets ; dates `AAAA-MM-JJ` reconnues.
+- Monkey-patchs via `monkey-around`, compatibles avec les autres plugins qui patchent les mêmes méthodes.
+
 ## 0.7.0 — 2026-12-09
 - Projet TypeScript modulaire (esbuild, tests vitest, vérification de types).
 - Bouton « Source CSV » dans la barre d'outils des bases : ouvrir, changer, ajouter ou retirer une source.

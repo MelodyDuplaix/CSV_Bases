@@ -11,7 +11,8 @@ Chaque ligne du CSV devient une entrée de la base. Elle est donc visible dans *
 - **Source CSV** : un fichier `.csv` du coffre, un bloc ```` ```csv ```` d'une note, ou plusieurs sources fusionnées.
 - **Lecture** : délimiteur détecté automatiquement (`,`, `;`, tabulation), guillemets, virgule décimale, nombres et booléens typés.
 - **Écriture** depuis la base : édition de cellule, effacement d'une sélection, déplacement de carte dans un kanban, annuler/rétablir, bouton « Nouveau », suppression d'une ligne, nouvelle colonne.
-- **Formulaire** : un clic sur une ligne ouvre un formulaire pour modifier tous ses champs ou en ajouter.
+- **Formulaire** : un clic sur une ligne ouvre un formulaire avec les mêmes éditeurs que le panneau Propriétés (sélecteur de date, listes, cases à cocher, liens `[[…]]`) et la suggestion des valeurs déjà présentes dans la colonne. Ses modifications s'annulent avec Ctrl+Z dans la vue.
+- **Fidélité** : seules les cellules réellement modifiées sont réécrites (`007`, `1.50`, `TRUE` restent tels quels).
 - **Interface** : un bouton « Source CSV » dans la barre d'outils des bases, des entrées dans le clic droit (fichier `.base`, fichier `.csv`, bloc CSV dans l'éditeur) et des commandes.
 - **Réglages** : voir plus bas.
 
@@ -45,11 +46,31 @@ views:
 
 Une base qui a une clé `csv:` n'affiche **que** les lignes de ses sources. Les filtres, les formules, les tris et les groupes s'appliquent ensuite normalement. Une base sans clé `csv:` n'est pas modifiée.
 
+Quand une source est renommée ou déplacée, la clé `csv:` des fichiers `.base` qui la citent est mise à jour automatiquement. Une source introuvable est signalée par une notice et par une icône d'alerte sur le bouton « Source CSV ».
+
+### Options d'une base : `csvOptions`
+
+```yaml
+csv: "[[livres.csv]]"
+csvOptions:
+  id: isbn               # colonne qui sert de nom de ligne (par défaut : la 1re)
+  listSeparator: " | "   # séparateur des listes pour cette source
+  types:                 # types forcés : text, number, checkbox, date, datetime, list
+    genres: list
+    code_postal: text
+    lu_le: date
+```
+
+- `text` garde la valeur telle quelle (utile pour les codes à zéro initial) ; `list` découpe la cellule avec le séparateur ; `checkbox` accepte aussi `oui`/`non`, `vrai`/`faux`, `x`, `1`/`0`.
+- Les noms français (`texte`, `nombre`, `liste`, `booléen`) sont acceptés.
+- Les options s'appliquent à la **source**. Si deux bases déclarent des options différentes pour la même source, la première l'emporte et une notice le signale.
+
 ### Les lignes
 
-- La **première colonne** sert de nom de ligne (`file.name`) si ses valeurs sont toutes remplies et uniques. Sinon, les lignes s'appellent `ligne-1`, `ligne-2`…
+- La **première colonne** (ou celle de `csvOptions.id`) sert de nom de ligne (`file.name`) si ses valeurs sont toutes remplies et uniques. Sinon, les lignes s'appellent `ligne-1`, `ligne-2`…
+- Les dates au format `AAAA-MM-JJ` (et `AAAA-MM-JJTHH:mm`) sont reconnues comme dates. Les nombres à zéro initial et ceux de plus de 15 chiffres restent du texte.
 - Les colonnes sont des propriétés : on y accède par `statut`, `note.statut`, etc.
-- Une propriété qui n'existe pas dans le CSV, si on la définit depuis la base ou le formulaire, crée une nouvelle colonne.
+- Une propriété qui n'existe pas dans le CSV, si on la définit depuis la base ou le formulaire, crée une nouvelle colonne (une notice le signale ; voir le réglage ci-dessous).
 
 ### Réglages
 
@@ -59,6 +80,7 @@ Une base qui a une clé `csv:` n'affiche **que** les lignes de ses sources. Les 
 | Clic sur une ligne | ouvre le formulaire ou la source (note ou CSV) |
 | Confirmer la suppression | demande une confirmation avant de supprimer une ligne |
 | Nom des nouvelles lignes | valeur par défaut de la 1re colonne (« Sans titre ») |
+| Créer une colonne pour une propriété inconnue | désactivé, une propriété absente du CSV écrite par une vue est ignorée (le formulaire peut toujours ajouter un champ) |
 | Proposer les colonnes comme propriétés | nécessaire pour grouper, trier ou filtrer sur une colonne qui n'existe dans aucune note |
 | Détecter les nombres et les booléens | désactivé, toutes les cellules sont lues comme du texte |
 | Séparateur décimal à l'écriture | automatique, point ou virgule |
@@ -66,10 +88,10 @@ Une base qui a une clé `csv:` n'affiche **que** les lignes de ses sources. Les 
 
 ## Limites connues
 
-- Si tu renommes ou déplaces la source, le lien dans le `.base` n'est pas mis à jour automatiquement, car Obsidian n'indexe pas les liens des fichiers `.base`.
-- Modifier la valeur de la 1re colonne (l'identifiant) crée en pratique une « nouvelle » ligne pour Bases, et Annuler ne la retrouve pas.
-- Les modifications faites depuis le formulaire ne rejoignent pas l'historique Ctrl+Z de la vue.
-- Les dates et les listes sont écrites en texte.
+- Le renommage d'une source met à jour les fichiers `.base`, pas les blocs ```` ```base ```` intégrés dans des notes.
+- Modifier la valeur de la colonne identifiant crée en pratique une « nouvelle » ligne pour Bases, et Annuler ne la retrouve pas.
+- Sans identifiant unique, une ligne est retrouvée par sa position : si le fichier a changé entre-temps, l'écriture est refusée plutôt que de modifier la mauvaise ligne.
+- Les listes ne sont relues comme des listes que si la colonne est déclarée `list` dans `csvOptions` (ou typée liste dans le coffre).
 - Les plugins de vue qui lisent `metadataCache` ou le contenu du fichier directement, au lieu de passer par `BasesEntry`, verront des lignes vides.
 - La commande CLI `obsidian base:query` ne voit pas les lignes CSV.
 - À la première écriture, les guillemets inutiles sont retirés et les lignes trop courtes sont complétées.
@@ -83,6 +105,8 @@ npm run dev        # build en continu + copie dans le coffre de test
 npm run build      # vérification des types + build minifié
 npm test           # tests unitaires (vitest)
 ```
+
+Sous Windows, lancer `npm test` depuis un chemin qui commence par `C:` en majuscule : avec `c:` (terminal de VS Code), vitest 1.x ne trouve aucun test (« No test suite found »).
 
 `dev.config.json` (ignoré par git), ou la variable d'environnement `CSV_BASES_PLUGIN_DIR`, indique le dossier du plugin dans le coffre de test. Après chaque build, `main.js`, `manifest.json` et `styles.css` y sont copiés.
 
