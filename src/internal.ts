@@ -172,6 +172,10 @@ export function isExtensionRegistered(app: App, ext: string): boolean {
 	return !!registry && registry.isExtensionRegistered(ext);
 }
 
+export function rerenderEmbeddedBases(app: App): void {
+	(app.workspace as unknown as { trigger(name: string): void }).trigger('post-processor-change');
+}
+
 export function hostFileOf(app: App, controller: InternalQueryController): TFile | null {
 	const base = baseFileOf(app, controller);
 	if (base) return base;

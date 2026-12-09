@@ -9,6 +9,7 @@ import {
 	Transaction,
 	controllerOfLeaf,
 	createEntry,
+	rerenderEmbeddedBases,
 	transactionOf,
 	isExtensionRegistered,
 	availablePath,
@@ -63,6 +64,7 @@ export default class CsvBasesPlugin extends Plugin {
 				});
 			}));
 			this.refreshControllers(false);
+			rerenderEmbeddedBases(this.app);
 		});
 	}
 
@@ -81,6 +83,7 @@ export default class CsvBasesPlugin extends Plugin {
 			}
 		}
 		this.controllers.clear();
+		rerenderEmbeddedBases(this.app);
 	}
 
 	async loadSettings(): Promise<void> {
