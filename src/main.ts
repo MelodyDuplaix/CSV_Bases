@@ -1,5 +1,5 @@
 import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
-import { CsvOptions, headerNames, readTable, rowKeys } from './csv';
+import { CsvOptions, Frontmatter, headerNames, readTable, rowKeys } from './csv';
 import { MarkdownScan, blockContent, newBlockId, replaceBlockContent, scanMarkdown } from './markdown';
 import {
 	BasesContext,
@@ -225,7 +225,7 @@ export default class CsvBasesPlugin extends Plugin {
 				return Promise.resolve();
 			}
 		}
-		new RowModal(this, vf, this.transactionFor(vf)).open();
+		new RowModal(this, { kind: 'edit', vf, transaction: this.transactionFor(vf) }).open();
 		return Promise.resolve();
 	}
 
@@ -242,8 +242,12 @@ export default class CsvBasesPlugin extends Plugin {
 		).open();
 	}
 
-	async addRow(src: Source, name: string, cb?: NewItemCallback): Promise<void> {
-		const created = await this.registry.addRow(src, name, this.settings.newRowName, cb);
+	openNewRow(src: Source, name: string, cb?: NewItemCallback): void {
+		new RowModal(this, { kind: 'new', source: src, name, initial: this.registry.draftRow(src, cb) }).open();
+	}
+
+	async addRow(src: Source, name: string, fill?: (fm: Frontmatter) => void): Promise<void> {
+		const created = await this.registry.addRow(src, name, this.settings.newRowName, fill);
 		this.notice(`ligne « ${created} » ajoutée.`);
 	}
 

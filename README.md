@@ -11,6 +11,7 @@ Chaque ligne du CSV devient une entrée de la base. Elle est donc visible dans *
 - **Source CSV** : un fichier `.csv` du coffre, un bloc ```` ```csv ```` d'une note, ou plusieurs sources fusionnées.
 - **Lecture** : délimiteur détecté automatiquement (`,`, `;`, tabulation), guillemets, virgule décimale, nombres et booléens typés.
 - **Écriture** depuis la base : édition de cellule, effacement d'une sélection, déplacement de carte dans un kanban, annuler/rétablir, bouton « Nouveau », suppression d'une ligne, nouvelle colonne.
+- **Nouveau** : le bouton « Nouveau » de la base ouvre le formulaire vide (nom en attente, « Sans titre » s'il reste vide). La ligne n'est créée qu'à l'enregistrement ; dans un kanban, la colonne choisie est préremplie.
 - **Formulaire** : un clic sur une ligne ouvre un formulaire avec les mêmes éditeurs que le panneau Propriétés (sélecteur de date, listes, cases à cocher, liens `[[…]]`) et la suggestion des valeurs déjà présentes dans la colonne. Ses modifications s'annulent avec Ctrl+Z dans la vue.
 - **Fidélité** : seules les cellules réellement modifiées sont réécrites (`007`, `1.50`, `TRUE` restent tels quels).
 - **Interface** : un bouton « Source CSV » dans la barre d'outils des bases, des entrées dans le clic droit (fichier `.base`, fichier `.csv`, bloc CSV dans l'éditeur) et des commandes.

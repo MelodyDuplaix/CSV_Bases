@@ -124,7 +124,7 @@ export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu:
 			plugin.notice('source CSV introuvable.');
 			return;
 		}
-		await plugin.addRow(sources[0], typeof name === 'string' ? name : '', cb);
+		plugin.openNewRow(sources[0], typeof name === 'string' ? name : '', cb);
 	});
 }
 

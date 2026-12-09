@@ -79,9 +79,11 @@ tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 | `fileManager.processFrontMatter` | Toutes les écritures de Bases y passent : `BasesView.updateProperty`, `createTransaction`, effacement de cellules, kanban (`moveCardToColumn`), annuler/rétablir. On réécrit la ligne dans le CSV. |
 | `fileManager.trashFile` / `promptForDeletion` | Suppression d'une ligne. |
 | `metadataCache.getFrontmatterPropertyValuesForKey` | Suggestions des éditeurs natifs. Pendant que le formulaire est ouvert (`plugin.suggestionSource`), on ajoute les valeurs de la colonne de la source. |
-| prototype du menu « Nouveau » (`controller.newItemMenu`) | L'original crée un vrai fichier puis appelle `processFrontMatter` ; on ajoute une ligne à la place. Le callback `cb(fm, file)` (kanban : valeur de la colonne) est appelé sur un frontmatter vierge. Patché paresseusement au premier `runCsvQuery`. |
+| prototype du menu « Nouveau » (`controller.newItemMenu`) | L'original crée un vrai fichier puis appelle `processFrontMatter`. On ouvre à la place le formulaire en mode `new` (`openNewRow`) : `draftRow` appelle le callback `cb(fm, file)` (kanban : valeur de la colonne) sur un frontmatter vierge pour préremplir, et la ligne n'est écrite (`addRow`) qu'à l'enregistrement. Le champ identifiant est vide, avec `newRowName` en placeholder. Patché paresseusement au premier `runCsvQuery`. |
 
 ### 3 bis. Formulaire d'une ligne (`ui/modals.ts`)
+
+- Deux modes (`RowTarget`) : `edit` (ligne existante, avec transaction pour Ctrl+Z) et `new` (rien n'est écrit avant « Enregistrer » ; Annuler ne crée rien ; pas de bouton Supprimer).
 
 - Chaque champ est rendu par l'éditeur natif du panneau Propriétés : `metadataTypeManager.registeredTypeWidgets[type].render(el, valeur, ctx)` avec `ctx = { app, key, sourcePath, hoverSource, onChange, blur }` (signature lue dans `app.js` 1.16). Repli sur un `<input>` si l'éditeur manque ou lève une exception.
 - Type d'un champ : type forcé par `csvOptions`, sinon type assigné dans le coffre (`getAssignedWidget`), sinon type déduit de la colonne (`widgetFor`, qui reconnaît aussi les dates).

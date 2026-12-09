@@ -1,7 +1,7 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TextComponent, setIcon } from 'obsidian';
 import { ColumnType, CsvOptions, Frontmatter, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
 import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, propertyWidget } from '../internal';
-import type { SourceItem } from '../sources';
+import type { Source, SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
 
 interface Field {
@@ -23,6 +23,10 @@ const FALLBACK_ICONS: Record<string, string> = {
 	aliases: 'lucide-forward'
 };
 
+export type RowTarget =
+	| { kind: 'edit'; vf: VirtualFile; transaction: Transaction | null }
+	| { kind: 'new'; source: Source; name: string; initial: Frontmatter };
+
 export class RowModal extends Modal {
 	private fields: Field[] = [];
 	private fieldsEl!: HTMLElement;
@@ -31,24 +35,39 @@ export class RowModal extends Modal {
 	private saving = false;
 
 	private opts!: CsvOptions;
+	private sourceId = '';
+	private keyColumn: string | null = null;
 
-	constructor(private plugin: CsvBasesPlugin, private vf: VirtualFile, private transaction: Transaction | null) {
+	constructor(private plugin: CsvBasesPlugin, private target: RowTarget) {
 		super(plugin.app);
 	}
 
 	onOpen(): void {
-		const { contentEl, titleEl, vf, plugin } = this;
-		const { source, label, header, row } = vf.csvBases;
-		const src = plugin.registry.getSource(source);
+		const { contentEl, titleEl, target, plugin } = this;
+		const editing = target.kind === 'edit';
+		this.sourceId = editing ? target.vf.csvBases.source : target.source.id;
+		const src = editing ? plugin.registry.getSource(this.sourceId) : target.source;
+		const label = editing ? target.vf.csvBases.label : target.source.label;
+		const header = editing ? target.vf.csvBases.header : target.source.header;
+		const row = editing ? target.vf.csvBases.row : target.initial;
 		if (src) for (const col of src.columns) this.widgets[col.name] = col.widget;
 		this.opts = src ? plugin.registry.csvOptionsOf(src) : plugin.csvOptions();
-		plugin.suggestionSource = source;
+		this.keyColumn = !editing && src ? plugin.registry.keyColumn(src) : null;
+		plugin.suggestionSource = this.sourceId;
 
-		titleEl.setText(vf.basename);
+		titleEl.setText(editing ? target.vf.basename : 'Nouvelle ligne');
 		this.modalEl.addClass('csv-bases-modal');
-		contentEl.createEl('p', { text: label || source, cls: 'csv-bases-source' });
+		contentEl.createEl('p', { text: label || this.sourceId, cls: 'csv-bases-source' });
 		this.fieldsEl = contentEl.createDiv({ cls: 'csv-bases-fields' });
-		for (const h of header) this.addField(h, row[h] ?? null, this.widgetOf(h));
+		for (const h of header) {
+			const k = findKey(row, h);
+			let value = k === undefined ? null : row[k] ?? null;
+			if (target.kind === 'new' && h === this.keyColumn) value = target.name || null;
+			this.addField(h, value, this.widgetOf(h), h === this.keyColumn ? plugin.settings.newRowName : undefined);
+		}
+		for (const k of Object.keys(row)) {
+			if (!header.some(h => h.toLowerCase() === k.toLowerCase())) this.addField(k, row[k] ?? null, this.widgetOf(k));
+		}
 
 		let newName = '';
 		new Setting(contentEl)
@@ -71,14 +90,17 @@ export class RowModal extends Modal {
 				.setTooltip('Ajouter')
 				.onClick(() => this.addNewField(newName)));
 
-		new Setting(contentEl)
-			.addButton(b => b
+		const buttons = new Setting(contentEl);
+		if (target.kind === 'edit') {
+			buttons.addButton(b => b
 				.setButtonText('Supprimer la ligne')
 				.setWarning()
 				.onClick(() => {
 					this.close();
-					void plugin.requestRowDeletion(this.vf);
-				}))
+					void plugin.requestRowDeletion(target.vf);
+				}));
+		}
+		buttons
 			.addButton(b => b.setButtonText('Annuler').onClick(() => this.close()))
 			.addButton(b => b.setButtonText('Enregistrer').setCta().onClick(() => void this.save()));
 
@@ -112,7 +134,7 @@ export class RowModal extends Modal {
 		return value;
 	}
 
-	private addField(name: string, raw: unknown, widget: string): Field {
+	private addField(name: string, raw: unknown, widget: string, placeholder?: string): Field {
 		const field: Field = { name, widget, value: raw, component: null, inputEl: null };
 		const value = this.initialValue(raw, widget);
 		const native = propertyWidget(this.app, widget) ?? propertyWidget(this.app, 'text');
@@ -128,13 +150,14 @@ export class RowModal extends Modal {
 				field.component = native.render(valueEl, value, {
 					app: this.app,
 					key: name,
-					sourcePath: this.vf.csvBases.source.split('#')[0],
+					sourcePath: this.sourceId.split('#')[0],
 					hoverSource: 'properties',
 					onChange: v => {
 						field.value = this.normalize(name, v, widget);
 					},
 					blur: () => {}
 				}) ?? null;
+				if (placeholder) valueEl.querySelector('[placeholder]')?.setAttr('placeholder', placeholder);
 				return this.register(field);
 			} catch (e) {
 				console.warn('[csv-bases]', name, e);
@@ -152,6 +175,7 @@ export class RowModal extends Modal {
 			const input = valueEl.createEl('input', { type: 'text', cls: 'csv-bases-field-input' });
 			input.value = Array.isArray(value) ? value.join(this.opts.listSeparator) : value === null ? '' : String(value);
 			if (widget === 'number') input.inputMode = 'decimal';
+			if (placeholder) input.placeholder = placeholder;
 			input.addEventListener('input', () => {
 				field.value = this.normalize(name, input.value, 'text');
 			});
@@ -189,18 +213,26 @@ export class RowModal extends Modal {
 		const apply = (fm: Frontmatter): void => {
 			for (const f of this.fields) fm[findKey(fm, f.name) ?? f.name] = f.value;
 		};
+		const { target } = this;
 		try {
 			const { registry } = this.plugin;
-			if (this.transaction) {
-				await this.transaction(async changes => {
-					await registry.writeRow(this.vf, fm => {
+			if (target.kind === 'new') {
+				const keyField = this.fields.find(f => f.name === this.keyColumn);
+				const name = keyField?.value === null || keyField?.value === undefined ? '' : String(keyField.value);
+				await this.plugin.addRow(target.source, name, fm => {
+					for (const f of this.fields) if (f !== keyField && f.value !== null) fm[f.name] = f.value;
+				});
+			} else if (target.transaction) {
+				const { vf, transaction } = target;
+				await transaction(async changes => {
+					await registry.writeRow(vf, fm => {
 						const start = JSON.parse(JSON.stringify(fm)) as Frontmatter;
 						apply(fm);
-						changes.push({ file: this.vf, start, end: fm });
+						changes.push({ file: vf, start, end: fm });
 					}, true);
 				});
 			} else {
-				await registry.writeRow(this.vf, apply, true);
+				await registry.writeRow(target.vf, apply, true);
 			}
 			this.close();
 		} catch (e) {
@@ -211,7 +243,7 @@ export class RowModal extends Modal {
 	}
 
 	onClose(): void {
-		if (this.plugin.suggestionSource === this.vf.csvBases.source) this.plugin.suggestionSource = null;
+		if (this.plugin.suggestionSource === this.sourceId) this.plugin.suggestionSource = null;
 		this.contentEl.empty();
 	}
 }

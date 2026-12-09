@@ -1,6 +1,7 @@
 # Changelog
 
 ## Non publié
+- « Nouveau » ouvre le formulaire vide ; la ligne n'est créée qu'à l'enregistrement (« Sans titre » si le nom reste vide).
 - Bouton « Source CSV » réduit à une icône (la source s'affiche au survol).
 - Bouton « Source CSV » aussi sur les blocs ```` ```base ```` intégrés dans une note : la clé `csv:` est réécrite dans le bloc.
 - Formulaire d'une ligne : éditeurs natifs du panneau Propriétés (date, date et heure, liste, case à cocher, nombre, texte avec liens), suggestion des valeurs de la colonne, icône de type par champ. Ses modifications rejoignent l'historique Ctrl+Z de la vue.

@@ -4,6 +4,7 @@ import {
 	CsvTable,
 	Frontmatter,
 	applyRowChanges,
+	findKey,
 	frontmatterToRow,
 	headerNames,
 	isListWidget,
@@ -488,7 +489,25 @@ export class SourceRegistry {
 		});
 	}
 
-	async addRow(src: Source, name: string, defaultName: string, cb?: NewItemCallback): Promise<string> {
+	keyColumn(src: Source): string | null {
+		return src.keyed || src.files.length === 0 ? src.header[src.keyIndex] ?? null : null;
+	}
+
+	draftRow(src: Source, cb?: NewItemCallback): Frontmatter {
+		const fm: Frontmatter = {};
+		if (!cb) return fm;
+		const placeholder = createVirtualFile(
+			this.app.vault,
+			`${src.file.path}/nouvelle-ligne.md`,
+			createVirtualFolder(this.app.vault, src.file.path),
+			src.file,
+			{ source: src.id, label: src.label, index: src.files.length, keyed: src.keyed, keyIndex: src.keyIndex, header: src.header, row: fm }
+		);
+		cb(fm, placeholder);
+		return fm;
+	}
+
+	async addRow(src: Source, name: string, defaultName: string, fill?: (fm: Frontmatter) => void): Promise<string> {
 		const opts = this.csvOptionsOf(src);
 		let created = '';
 		await this.edit(src, t => {
@@ -496,26 +515,18 @@ export class SourceRegistry {
 			const keyed = src.files.length === 0 || src.keyed;
 			const k = src.keyIndex;
 			const fm: Frontmatter = {};
+			fill?.(fm);
 			if (keyed) {
 				const existing = new Set(t.rows.slice(1).map(r => sanitize(r[k] ?? '')));
 				const base = sanitize(name) || defaultName;
 				let key = base;
 				let n = 2;
 				while (existing.has(key)) key = `${base} ${n++}`;
-				fm[header[k]] = key;
+				const col = findKey(fm, header[k]) ?? header[k];
+				fm[col] = key;
 				created = key;
 			} else {
 				created = `ligne-${t.rows.length}`;
-			}
-			if (cb) {
-				const placeholder = createVirtualFile(
-					this.app.vault,
-					`${src.file.path}/${created}.md`,
-					createVirtualFolder(this.app.vault, src.file.path),
-					src.file,
-					{ source: src.id, label: src.label, index: t.rows.length - 1, keyed, keyIndex: k, header, row: fm }
-				);
-				cb(fm, placeholder);
 			}
 			t.rows.push(frontmatterToRow(t, fm, opts));
 		});
