@@ -107,6 +107,14 @@ npm run build      # vérification des types + build minifié
 npm test           # tests unitaires (vitest)
 ```
 
+### Publier une version
+
+1. Mettre le même numéro dans `manifest.json`, `package.json` (et `package-lock.json`) et ajouter une clé dans `versions.json` (version → `minAppVersion`).
+2. Ajouter une section `## X.Y.Z — date` en tête de `CHANGELOG.md` : elle sert de notes de version.
+3. Committer sur `main`, puis `git tag X.Y.Z` et `git push origin X.Y.Z` (tag sans `v`, convention Obsidian).
+
+Le workflow `.github/workflows/release.yml` vérifie que le tag correspond aux versions, lance les tests et le build, puis crée la release GitHub avec `main.js`, `manifest.json` et `styles.css`.
+
 Sous Windows, lancer `npm test` depuis un chemin qui commence par `C:` en majuscule : avec `c:` (terminal de VS Code), vitest 1.x ne trouve aucun test (« No test suite found »).
 
 `dev.config.json` (ignoré par git), ou la variable d'environnement `CSV_BASES_PLUGIN_DIR`, indique le dossier du plugin dans le coffre de test. Après chaque build, `main.js`, `manifest.json` et `styles.css` y sont copiés.

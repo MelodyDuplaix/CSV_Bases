@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier que le tag correspond aux versions
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          manifest=$(node -p "require('./manifest.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          listed=$(node -p "Object.hasOwn(require('./versions.json'), '${tag}')")
+          if [ "$tag" != "$manifest" ] || [ "$tag" != "$pkg" ] || [ "$listed" != "true" ]; then
+            echo "::error::Le tag ${tag} doit être la version de manifest.json (${manifest}), de package.json (${pkg}) et une clé de versions.json."
+            exit 1
+          fi
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Notes de version
+        run: |
+          awk -v v="${GITHUB_REF_NAME}" '
+            index($0, "## " v) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::Aucune section « ## ${GITHUB_REF_NAME} » dans CHANGELOG.md."
+            exit 1
+          fi
+
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" main.js manifest.json styles.css \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file notes.md
