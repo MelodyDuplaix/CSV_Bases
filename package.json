@@ -1,7 +1,7 @@
 {
 	"name": "csv-bases",
 	"version": "0.1.1",
-	"description": "Plugin Obsidian : un CSV (fichier ou bloc de code) comme source de données d'une base.",
+	"description": "Obsidian plugin: use a CSV file or code block as the data source of a base.",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
