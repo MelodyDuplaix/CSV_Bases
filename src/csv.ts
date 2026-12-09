@@ -179,8 +179,8 @@ export function formatValue(v: unknown, t: CsvTable, opts: CsvOptions = DEFAULT_
 		return sep === ',' ? String(v).replace('.', ',') : String(v);
 	}
 	if (typeof v === 'boolean') return v ? 'true' : 'false';
-	if (typeof v === 'object') return JSON.stringify(v);
-	return String(v);
+	if (typeof v === 'string') return v;
+	return JSON.stringify(v) ?? '';
 }
 
 export function widgetOfType(type: ColumnType): string {
@@ -198,15 +198,22 @@ export function widgetFor(values: unknown[]): string {
 	return 'text';
 }
 
+export function cellText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (typeof value === 'string') return value;
+	if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+	return JSON.stringify(value) ?? '';
+}
+
 export function isListWidget(widget: string): boolean {
 	return LIST_WIDGETS.has(widget);
 }
 
 export function splitList(value: unknown, separator: string): string[] {
 	if (value === null || value === undefined) return [];
-	if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(Boolean);
+	if (Array.isArray(value)) return value.map(v => cellText(v).trim()).filter(Boolean);
 	const sep = separator.trim() || ',';
-	return String(value).split(sep).map(s => s.trim()).filter(Boolean);
+	return cellText(value).split(sep).map(s => s.trim()).filter(Boolean);
 }
 
 export function sanitize(s: string): string {

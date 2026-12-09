@@ -87,7 +87,8 @@ export default class CsvBasesPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const saved = (await this.loadData()) as Partial<CsvBasesSettings> | null;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
 	}
 
 	async saveSettings(reloadSources = false): Promise<void> {
@@ -286,13 +287,13 @@ export default class CsvBasesPlugin extends Plugin {
 			this.notice('aucun fichier CSV ni bloc ```csv dans le coffre.');
 			return;
 		}
-		new SourceSuggestModal(this.app, items, async item => {
+		new SourceSuggestModal(this.app, items, item => void (async () => {
 			const selector = await this.registry.selectorFor(item);
 			const link = this.registry.linkFor(item.file, selector, base.path);
 			const current = controller ? this.registry.references(controller) ?? [] : await this.readBaseReferences(base);
 			const links = mode === 'append' ? [...current.filter(l => l !== link), link] : [link];
 			await this.setSources(base, links, controller);
-		}).open();
+		})()).open();
 	}
 
 	private async readBaseReferences(base: TFile): Promise<string[]> {

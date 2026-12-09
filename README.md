@@ -87,6 +87,15 @@ csvOptions:
 | Séparateur décimal à l'écriture | automatique, point ou virgule |
 | Séparateur des listes | pour écrire une propriété de type liste dans une cellule |
 
+## Accès au coffre
+
+Le plugin lit et écrit uniquement les CSV et les notes citées comme sources, ainsi que les fichiers `.base` qui y font référence. Il parcourt la liste des fichiers du coffre dans deux cas seulement :
+
+- le sélecteur de source (bouton de la barre d'outils, commandes) liste les fichiers `.csv` et les blocs ```` ```csv ```` des notes ;
+- après le renommage ou le déplacement d'un CSV ou d'une note, il cherche les fichiers `.base` dont la clé `csv:` pointe vers l'ancien chemin, pour la mettre à jour.
+
+Aucune donnée ne quitte le coffre.
+
 ## Limites connues
 
 - Le renommage d'une source met à jour les fichiers `.base`, pas les blocs ```` ```base ```` intégrés dans des notes.
@@ -105,6 +114,7 @@ copy dev.config.example.json dev.config.json   # puis adapter pluginDir
 npm run dev        # build en continu + copie dans le coffre de test
 npm run build      # vérification des types + build minifié
 npm test           # tests unitaires (vitest)
+npm run lint       # lint officiel d'Obsidian (eslint-plugin-obsidianmd)
 ```
 
 ### Publier une version
@@ -113,7 +123,7 @@ npm test           # tests unitaires (vitest)
 2. Ajouter une section `## X.Y.Z — date` en tête de `CHANGELOG.md` : elle sert de notes de version.
 3. Committer sur `main`, puis `git tag X.Y.Z` et `git push origin X.Y.Z` (tag sans `v`, convention Obsidian).
 
-Le workflow `.github/workflows/release.yml` vérifie que le tag correspond aux versions, lance les tests et le build, puis crée la release GitHub avec `main.js`, `manifest.json` et `styles.css`.
+Le workflow `.github/workflows/release.yml` vérifie que le tag correspond aux versions, lance le lint, les tests et le build, publie une attestation de provenance GitHub pour `main.js`, `manifest.json` et `styles.css`, puis crée la release avec ces trois fichiers. Le workflow `ci.yml` lance le lint, les tests et le build à chaque push sur `dev` ou `main` et sur les pull requests.
 
 Sous Windows, lancer `npm test` depuis un chemin qui commence par `C:` en majuscule : avec `c:` (terminal de VS Code), vitest 1.x ne trouve aucun test (« No test suite found »).
 

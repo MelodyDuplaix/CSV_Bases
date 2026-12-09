@@ -4,6 +4,7 @@ import {
 	CsvTable,
 	Frontmatter,
 	applyRowChanges,
+	cellText,
 	findKey,
 	frontmatterToRow,
 	headerNames,
@@ -187,7 +188,7 @@ export class SourceRegistry {
 			const v = vf.csvBases.row[col.name];
 			if (v === null || v === undefined || v === '') continue;
 			if (list) for (const item of splitList(v, sep)) out.add(item);
-			else out.add(String(v));
+			else out.add(cellText(v));
 		}
 		return [...out].sort((a, b) => a.localeCompare(b));
 	}
@@ -421,9 +422,10 @@ export class SourceRegistry {
 			}
 			return ex.replace(writeTable(t));
 		});
-		if (error) {
-			new Notice('CSV Bases : ' + (error as Error).message);
-			throw error;
+		const failure = error as Error | null;
+		if (failure) {
+			new Notice('CSV Bases : ' + failure.message);
+			throw failure;
 		}
 	}
 
@@ -468,7 +470,7 @@ export class SourceRegistry {
 			const cached = this.fmCache.get(cacheKey);
 			const cells = JSON.stringify(t.rows[idx]);
 			const fm: Frontmatter = cached && cached.cells === cells
-				? JSON.parse(cached.fm)
+				? JSON.parse(cached.fm) as Frontmatter
 				: rowToFrontmatter(header, t.rows[idx], opts);
 			const before = JSON.parse(JSON.stringify(fm)) as Frontmatter;
 			fn(fm);
@@ -558,7 +560,7 @@ export class SourceRegistry {
 		if (item.selector !== undefined) return item.selector;
 		if (item.id) return '^' + item.id;
 		if (item.index === 0) return '';
-		let id: string | null = null;
+		let id = null as string | null;
 		await this.app.vault.process(item.file, text => {
 			const scan = scanMarkdown(text);
 			const b = scan.blocks[item.index ?? -1];
