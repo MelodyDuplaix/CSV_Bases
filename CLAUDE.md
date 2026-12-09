@@ -76,6 +76,7 @@ tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 |---|---|
 | `metadataTypeManager.getAllProperties` / `getPropertyInfo` | Le sélecteur de propriétés (groupage, tri, filtre) liste `getAllProperties()` du coffre, pas les résultats. Sans ce patch, une colonne qui n'existe dans aucune note est absente de ces menus. Réglage `exposeColumnsAsProperties`. |
 | `workspace.openLinkText`, `WorkspaceLeaf.prototype.openLinkText` / `openFile` | Un clic sur une carte ou une ligne appelle `openLinkText(entry.file.path, "")`, et pour un chemin inexistant **Obsidian crée la note**. On intercepte pour ouvrir le formulaire (ou la source). |
+| `workspace.trigger('hover-link')` | Les cartes et lignes de Bases déclenchent l'aperçu au survol avec `linktext: entry.file.path`. Pour une ligne CSV, l'aperçu proposait « Cliquer pour la créer » (création d'une vraie note). On ignore l'événement quand `resolveVirtual` reconnaît le chemin. |
 | `fileManager.processFrontMatter` | Toutes les écritures de Bases y passent : `BasesView.updateProperty`, `createTransaction`, effacement de cellules, kanban (`moveCardToColumn`), annuler/rétablir. On réécrit la ligne dans le CSV. |
 | `fileManager.trashFile` / `promptForDeletion` | Suppression d'une ligne. |
 | `metadataCache.getFrontmatterPropertyValuesForKey` | Suggestions des éditeurs natifs. Pendant que le formulaire est ouvert (`plugin.suggestionSource`), on ajoute les valeurs de la colonne de la source. |

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Non publié
+- Plus d'aperçu au survol sur une ligne CSV (il proposait de créer une note).
 - « Nouveau » ouvre le formulaire vide ; la ligne n'est créée qu'à l'enregistrement (« Sans titre » si le nom reste vide).
 - Bouton « Source CSV » réduit à une icône (la source s'affiche au survol).
 - Bouton « Source CSV » aussi sur les blocs ```` ```base ```` intégrés dans une note : la clé `csv:` est réécrite dans le bloc.

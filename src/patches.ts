@@ -90,6 +90,13 @@ export function patchOpening(plugin: CsvBasesPlugin, patcher: Patcher): void {
 		return orig.apply(this, [linktext, ...rest]);
 	};
 	patcher.patch(plugin.app.workspace, 'openLinkText', guardLink);
+	patcher.patch(plugin.app.workspace, 'trigger', orig => function (this: unknown, name: unknown, ...data: unknown[]) {
+		if (name === 'hover-link') {
+			const info = data[0] as { linktext?: unknown } | undefined;
+			if (info && plugin.registry.resolveVirtual(info.linktext)) return;
+		}
+		return orig.apply(this, [name, ...data]);
+	});
 	patcher.patch(WorkspaceLeaf.prototype, 'openLinkText', guardLink);
 	patcher.patch(WorkspaceLeaf.prototype, 'openFile', orig => function (this: WorkspaceLeaf, file: unknown, ...rest: unknown[]) {
 		if (isVirtual(file)) return plugin.openRow(file);
