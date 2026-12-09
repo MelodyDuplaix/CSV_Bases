@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, SettingDefinitionItem } from 'obsidian';
 import type { DecimalSeparator } from './csv';
 import type CsvBasesPlugin from './main';
+import { t } from './i18n';
 
 export type RowClickAction = 'modal' | 'source';
 
@@ -22,7 +23,7 @@ export const DEFAULT_SETTINGS: CsvBasesSettings = {
 	detectTypes: true,
 	decimalSeparator: 'auto',
 	listSeparator: ', ',
-	newRowName: 'Sans titre',
+	newRowName: '',
 	confirmRowDeletion: true,
 	allowNewColumns: true,
 	rowClickAction: 'modal'
@@ -44,7 +45,7 @@ export class CsvBasesSettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const settings = this.plugin.settings as unknown as Record<string, unknown>;
 		let next = value;
-		if (key === 'newRowName') next = String(value).trim() || DEFAULT_SETTINGS.newRowName;
+		if (key === 'newRowName') next = String(value).trim();
 		if (key === 'listSeparator') next = value === '' ? DEFAULT_SETTINGS.listSeparator : value;
 		settings[key] = next;
 		await this.plugin.saveSettings(RELOAD_KEYS.includes(key as SettingKey));
@@ -54,74 +55,74 @@ export class CsvBasesSettingTab extends PluginSettingTab {
 		const sources = this.plugin.registry.listSources();
 		return [
 			{
-				name: 'Bouton dans la barre d\'outils des bases',
-				desc: 'Ajoute une icône « Source CSV » à côté de Trier, Filtrer, etc. pour choisir, ouvrir ou retirer la source.',
+				name: t('settings.toolbar'),
+				desc: t('settings.toolbarDesc'),
 				control: { type: 'toggle', key: 'showToolbarButton', defaultValue: DEFAULT_SETTINGS.showToolbarButton }
 			},
 			{
-				name: 'Clic sur une ligne',
-				desc: 'Ce qui se passe quand on clique sur le nom d\'une ligne dans une vue.',
+				name: t('settings.rowClick'),
+				desc: t('settings.rowClickDesc'),
 				control: {
 					type: 'dropdown',
 					key: 'rowClickAction',
 					defaultValue: DEFAULT_SETTINGS.rowClickAction,
-					options: { modal: 'Ouvrir le formulaire d\'édition', source: 'Ouvrir la source (note ou CSV)' }
+					options: { modal: t('settings.rowClickModal'), source: t('settings.rowClickSource') }
 				}
 			},
 			{
-				name: 'Confirmer la suppression d\'une ligne',
+				name: t('settings.confirmDeletion'),
 				control: { type: 'toggle', key: 'confirmRowDeletion', defaultValue: DEFAULT_SETTINGS.confirmRowDeletion }
 			},
 			{
-				name: 'Nom des nouvelles lignes',
-				desc: 'Nom donné à une ligne créée avec « Nouveau » quand le champ du nom reste vide. Un numéro est ajouté si le nom existe déjà.',
-				control: { type: 'text', key: 'newRowName', defaultValue: DEFAULT_SETTINGS.newRowName, placeholder: DEFAULT_SETTINGS.newRowName }
+				name: t('settings.newRowName'),
+				desc: t('settings.newRowNameDesc'),
+				control: { type: 'text', key: 'newRowName', defaultValue: DEFAULT_SETTINGS.newRowName, placeholder: t('row.untitled') }
 			},
 			{
-				name: 'Créer une colonne pour une propriété inconnue',
-				desc: 'Quand une vue ou un autre plugin écrit une propriété qui n\'existe pas dans le CSV. Une notice signale chaque colonne ajoutée. Désactivé, ces propriétés sont ignorées. Le formulaire peut toujours ajouter un champ.',
+				name: t('settings.allowNewColumns'),
+				desc: t('settings.allowNewColumnsDesc'),
 				control: { type: 'toggle', key: 'allowNewColumns', defaultValue: DEFAULT_SETTINGS.allowNewColumns }
 			},
 			{
-				name: 'Proposer les colonnes CSV comme propriétés',
-				desc: 'Nécessaire pour grouper, trier ou filtrer sur une colonne qui n\'existe dans aucune note. Effet de bord : ces colonnes apparaissent aussi dans le panneau « Toutes les propriétés ».',
+				name: t('settings.exposeColumns'),
+				desc: t('settings.exposeColumnsDesc'),
 				control: { type: 'toggle', key: 'exposeColumnsAsProperties', defaultValue: DEFAULT_SETTINGS.exposeColumnsAsProperties }
 			},
 			{
 				type: 'group',
-				heading: 'Lecture et écriture des valeurs',
+				heading: t('settings.values'),
 				items: [
 					{
-						name: 'Détecter les nombres et les booléens',
-						desc: 'Désactivé, toutes les cellules sont lues comme du texte.',
+						name: t('settings.detectTypes'),
+						desc: t('settings.detectTypesDesc'),
 						control: { type: 'toggle', key: 'detectTypes', defaultValue: DEFAULT_SETTINGS.detectTypes }
 					},
 					{
-						name: 'Séparateur décimal à l\'écriture',
-						desc: 'Automatique : virgule si le CSV en contient déjà, point sinon.',
+						name: t('settings.decimal'),
+						desc: t('settings.decimalDesc'),
 						control: {
 							type: 'dropdown',
 							key: 'decimalSeparator',
 							defaultValue: DEFAULT_SETTINGS.decimalSeparator,
-							options: { auto: 'Automatique', '.': 'Point (4.5)', ',': 'Virgule (4,5)' }
+							options: { auto: t('settings.decimalAuto'), '.': t('settings.decimalDot'), ',': t('settings.decimalComma') }
 						}
 					},
 					{
-						name: 'Séparateur des listes',
-						desc: 'Utilisé pour écrire une propriété de type liste dans une seule cellule.',
+						name: t('settings.listSeparator'),
+						desc: t('settings.listSeparatorDesc'),
 						control: { type: 'text', key: 'listSeparator', defaultValue: DEFAULT_SETTINGS.listSeparator }
 					}
 				]
 			},
 			{
 				type: 'group',
-				heading: 'Sources chargées',
+				heading: t('settings.sources'),
 				items: sources.length === 0
-					? [{ name: 'Aucune source chargée pour l\'instant.', searchable: false }]
+					? [{ name: t('settings.noSources'), searchable: false }]
 					: sources.map(src => ({
 						id: src.id,
 						name: src.label,
-						desc: `${src.files.length} ligne(s) · ${src.header.length} colonne(s) · séparateur « ${src.delimiter === '\t' ? 'tab' : src.delimiter} »`,
+						desc: t('settings.sourceDesc', { rows: src.files.length, columns: src.header.length, delimiter: src.delimiter === '\t' ? 'tab' : src.delimiter }),
 						searchable: false
 					}))
 			}

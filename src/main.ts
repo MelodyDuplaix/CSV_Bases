@@ -1,4 +1,4 @@
-import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, getLanguage, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { CsvOptions, Frontmatter, headerNames, readTable, rowKeys } from './csv';
 import { MarkdownScan, blockContent, newBlockId, replaceBlockContent, scanMarkdown } from './markdown';
 import {
@@ -21,6 +21,7 @@ import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settin
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
 import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from './links';
 import { ToolbarButtons } from './toolbar';
+import { setLanguage, t } from './i18n';
 import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
 
 export default class CsvBasesPlugin extends Plugin {
@@ -34,6 +35,7 @@ export default class CsvBasesPlugin extends Plugin {
 	private requestRefresh = debounce(() => this.refreshControllers(true), 150, true);
 
 	async onload(): Promise<void> {
+		setLanguage(getLanguage());
 		await this.loadSettings();
 		this.registry = new SourceRegistry(
 			this.app,
@@ -89,6 +91,7 @@ export default class CsvBasesPlugin extends Plugin {
 	async loadSettings(): Promise<void> {
 		const saved = (await this.loadData()) as Partial<CsvBasesSettings> | null;
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+		if (this.settings.newRowName === 'Sans titre') this.settings.newRowName = '';
 	}
 
 	async saveSettings(reloadSources = false): Promise<void> {
@@ -102,8 +105,12 @@ export default class CsvBasesPlugin extends Plugin {
 		return { detectTypes, decimalSeparator, listSeparator };
 	}
 
+	newRowName(): string {
+		return this.settings.newRowName.trim() || t('row.untitled');
+	}
+
 	notice(message: string): void {
-		new Notice('CSV Bases : ' + message);
+		new Notice(t('notice.prefix') + message);
 	}
 
 	private async onFileChanged(file: unknown): Promise<void> {
@@ -215,7 +222,7 @@ export default class CsvBasesPlugin extends Plugin {
 			});
 			updated++;
 		}
-		if (updated) this.notice(`source renommée : ${updated} base(s) mise(s) à jour.`);
+		if (updated) this.notice(t('notice.renamed', { count: updated }));
 	}
 
 	openRow(vf: VirtualFile): Promise<void> {
@@ -237,8 +244,8 @@ export default class CsvBasesPlugin extends Plugin {
 		}
 		new ConfirmModal(
 			this.app,
-			'Supprimer la ligne',
-			`Supprimer « ${vf.basename} » de ${vf.csvBases.label} ?`,
+			t('modal.deleteRow'),
+			t('modal.confirmDelete', { name: vf.basename, source: vf.csvBases.label }),
 			() => this.registry.deleteRow(vf)
 		).open();
 	}
@@ -248,8 +255,8 @@ export default class CsvBasesPlugin extends Plugin {
 	}
 
 	async addRow(src: Source, name: string, fill?: (fm: Frontmatter) => void): Promise<void> {
-		const created = await this.registry.addRow(src, name, this.settings.newRowName, fill);
-		this.notice(`ligne « ${created} » ajoutée.`);
+		const created = await this.registry.addRow(src, name, this.newRowName(), fill);
+		this.notice(t('notice.rowAdded', { name: created }));
 	}
 
 	private async openSource(src: Source): Promise<void> {
@@ -264,14 +271,14 @@ export default class CsvBasesPlugin extends Plugin {
 		if (file.extension === 'md' || isExtensionRegistered(this.app, file.extension)) {
 			await this.app.workspace.getLeaf(false).openFile(file);
 		} else if (!openWithDefaultApp(this.app, file.path)) {
-			this.notice(`aucune vue ne sait ouvrir les fichiers .${file.extension}.`);
+			this.notice(t('notice.noView', { ext: file.extension }));
 		}
 	}
 
 	async openReference(ref: string, from: string): Promise<void> {
 		const parsed = this.registry.parseReference(ref, from);
 		if (!parsed) {
-			this.notice(`source introuvable : ${ref}`);
+			this.notice(t('notice.notFound', { ref }));
 			return;
 		}
 		if (parsed.file.extension === 'md') {
@@ -284,7 +291,7 @@ export default class CsvBasesPlugin extends Plugin {
 	async pickSource(base: TFile, controller: InternalQueryController | null, mode: 'replace' | 'append'): Promise<void> {
 		const items = await this.registry.collectItems();
 		if (items.length === 0) {
-			this.notice('aucun fichier CSV ni bloc ```csv dans le coffre.');
+			this.notice(t('notice.noSource'));
 			return;
 		}
 		new SourceSuggestModal(this.app, items, item => void (async () => {
@@ -322,7 +329,7 @@ export default class CsvBasesPlugin extends Plugin {
 				return Object.keys(out).length ? stringifyYaml(out) : '';
 			});
 		}
-		this.notice(value === null ? 'source retirée.' : `source : ${Array.isArray(value) ? value.join(', ') : value}`);
+		this.notice(value === null ? t('notice.sourceRemoved') : t('notice.sourceSet', { refs: Array.isArray(value) ? value.join(', ') : value }));
 	}
 
 	private async setInlineSources(note: TFile, value: string | string[] | null, previous: string[]): Promise<boolean> {
@@ -352,8 +359,8 @@ export default class CsvBasesPlugin extends Plugin {
 		});
 		if (status === 'ok') return true;
 		this.notice(status === 'ambiguous'
-			? `plusieurs blocs base de ${note.basename} ont la même source : modifiez la clé csv: à la main.`
-			: `bloc base introuvable dans ${note.basename} (un bloc dans un callout n'est pas pris en charge).`);
+			? t('notice.ambiguousBlock', { note: note.basename })
+			: t('notice.blockNotFound', { note: note.basename }));
 		return false;
 	}
 
@@ -385,7 +392,7 @@ export default class CsvBasesPlugin extends Plugin {
 		const columns = keyed ? header.slice(1) : header;
 		const data = {
 			csv: this.registry.linkFor(file, selector, path),
-			views: [{ type: 'table', name: 'Tableau', order: ['file.name', ...columns] }]
+			views: [{ type: 'table', name: t('base.tableView'), order: ['file.name', ...columns] }]
 		};
 		const base = await this.app.vault.create(path, stringifyYaml(data));
 		await this.app.workspace.getLeaf(false).openFile(base);
@@ -405,7 +412,7 @@ export default class CsvBasesPlugin extends Plugin {
 	private registerCommands(): void {
 		this.addCommand({
 			id: 'set-csv-source',
-			name: 'Définir la source CSV de cette base',
+			name: t('command.setSource'),
 			checkCallback: checking => {
 				const base = this.activeBase();
 				if (!base) return false;
@@ -415,7 +422,7 @@ export default class CsvBasesPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'add-csv-source',
-			name: 'Ajouter une source CSV à cette base',
+			name: t('command.addSource'),
 			checkCallback: checking => {
 				const base = this.activeBase();
 				if (!base) return false;
@@ -425,7 +432,7 @@ export default class CsvBasesPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'remove-csv-source',
-			name: 'Retirer la source CSV de cette base',
+			name: t('command.removeSource'),
 			checkCallback: checking => {
 				const base = this.activeBase();
 				if (!base) return false;
@@ -435,7 +442,7 @@ export default class CsvBasesPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'create-base-from-csv',
-			name: 'Créer une base à partir d\'un CSV ou d\'un bloc CSV',
+			name: t('command.createBase'),
 			callback: async () => {
 				const items = await this.registry.collectItems();
 				new SourceSuggestModal(this.app, items, item => void this.createBaseFromItem(item)).open();
@@ -443,11 +450,11 @@ export default class CsvBasesPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'reload-sources',
-			name: 'Recharger toutes les sources CSV',
+			name: t('command.reload'),
 			callback: async () => {
 				await this.registry.reloadAll();
 				this.refreshControllers(false);
-				this.notice(`${this.registry.listSources().length} source(s) rechargée(s).`);
+				this.notice(t('notice.reloaded', { count: this.registry.listSources().length }));
 			}
 		});
 	}
@@ -458,13 +465,13 @@ export default class CsvBasesPlugin extends Plugin {
 			if (file.extension === 'base') {
 				menu.addItem(item => item
 					.setSection('action')
-					.setTitle('Définir la source CSV…')
+					.setTitle(t('menu.setSource'))
 					.setIcon('lucide-sheet')
 					.onClick(() => void this.pickSource(file, null, 'replace')));
 			} else if (file.extension === 'csv') {
 				menu.addItem(item => item
 					.setSection('action')
-					.setTitle('Créer une base à partir de ce CSV')
+					.setTitle(t('menu.createFromCsv'))
 					.setIcon('lucide-layout-list')
 					.onClick(() => void this.createBaseFromItem({ kind: 'file', file })));
 			}
@@ -478,7 +485,7 @@ export default class CsvBasesPlugin extends Plugin {
 			if (index < 0) return;
 			menu.addItem(item => item
 				.setSection('action')
-				.setTitle('Créer une base à partir de ce bloc CSV')
+				.setTitle(t('menu.createFromBlock'))
 				.setIcon('lucide-layout-list')
 				.onClick(() => void this.createBaseFromEditorBlock(editor, file, scan, index)));
 		}));

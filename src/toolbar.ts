@@ -1,6 +1,7 @@
 import { Menu, setIcon } from 'obsidian';
 import { InternalQueryController, hostFileOf } from './internal';
 import type CsvBasesPlugin from './main';
+import { t } from './i18n';
 
 const ITEM_CLASS = 'csv-bases-toolbar-item';
 const TRANSIENT_CLASSES = ['is-active', 'has-active-menu', 'is-disabled'];
@@ -35,8 +36,8 @@ export class ToolbarButtons {
 			setIcon(icon, problems.length ? 'lucide-alert-triangle' : 'lucide-sheet');
 		}
 		const tip = refs.length === 0
-			? 'Définir une source CSV'
-			: `Source CSV : ${refs.map(shortName).join(', ')}`;
+			? t('toolbar.setSource')
+			: t('toolbar.source', { refs: refs.map(shortName).join(', ') });
 		button?.setAttr('aria-label', problems.length ? `${tip}\n${problems.join('\n')}` : tip);
 	}
 
@@ -82,22 +83,22 @@ export class ToolbarButtons {
 		const menu = new Menu();
 		for (const ref of refs) {
 			menu.addItem(i => i
-				.setTitle(`Ouvrir ${shortName(ref)}`)
+				.setTitle(t('toolbar.open', { name: shortName(ref) }))
 				.setIcon('lucide-file-symlink')
 				.onClick(() => plugin.openReference(ref, controller.sourcePath)));
 		}
 		if (refs.length) menu.addSeparator();
 		menu.addItem(i => i
-			.setTitle(refs.length ? 'Changer de source…' : 'Choisir une source…')
+			.setTitle(refs.length ? t('toolbar.change') : t('toolbar.choose'))
 			.setIcon('lucide-sheet')
 			.onClick(() => plugin.pickSource(base, controller, 'replace')));
 		if (refs.length) {
 			menu.addItem(i => i
-				.setTitle('Ajouter une source…')
+				.setTitle(t('toolbar.add'))
 				.setIcon('lucide-plus')
 				.onClick(() => plugin.pickSource(base, controller, 'append')));
 			menu.addItem(i => i
-				.setTitle('Retirer la source')
+				.setTitle(t('toolbar.remove'))
 				.setIcon('lucide-x')
 				.setWarning(true)
 				.onClick(() => plugin.setSources(base, null, controller)));

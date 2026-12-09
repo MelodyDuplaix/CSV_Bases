@@ -38,6 +38,7 @@ import {
 	createVirtualFolder
 } from './internal';
 import { referencesOf, splitReference } from './links';
+import { t as tr } from './i18n';
 import { NO_OPTIONS, ParsedOptions, SourceOptions, optionsKey, parseSourceOptions } from './options';
 
 export type SourceKind = 'file' | 'block';
@@ -204,7 +205,7 @@ export class SourceRegistry {
 		if (options.id) {
 			const i = header.findIndex(h => h.toLowerCase() === options.id!.toLowerCase());
 			if (i >= 0) keyIndex = i;
-			else console.warn(`[csv-bases] ${meta.id} : colonne identifiant « ${options.id} » introuvable`);
+			else console.warn(`[csv-bases] ${meta.id}: id column "${options.id}" not found`);
 		}
 		const { keys, keyed } = rowKeys(body, keyIndex);
 		const root = meta.kind === 'file'
@@ -212,7 +213,7 @@ export class SourceRegistry {
 			: `${meta.file.path}/${sanitize(meta.selector.replace(/^\^/, '')) || 'csv'}`;
 		const folder = createVirtualFolder(this.app.vault, root);
 		const files = body.map((cells, index) => {
-			const key = keyed ? keys[index] : `ligne-${index + 1}`;
+			const key = keyed ? keys[index] : `${tr('row.prefix')}-${index + 1}`;
 			return createVirtualFile(this.app.vault, `${root}/${key}.md`, folder, meta.file, {
 				source: meta.id,
 				label: meta.label,
@@ -240,7 +241,7 @@ export class SourceRegistry {
 			kind: 'block',
 			file,
 			selector,
-			label: selector ? `${file.path} › ${selector}` : `${file.path} › bloc CSV`
+			label: selector ? `${file.path} › ${selector}` : `${file.path} › ${tr('source.block')}`
 		};
 	}
 
@@ -357,7 +358,7 @@ export class SourceRegistry {
 		for (const ref of refs) {
 			const parsed = this.parseReference(ref, from);
 			if (!parsed || (parsed.file.extension !== 'csv' && parsed.file.extension !== 'md')) {
-				problems.push(`source introuvable : ${ref}`);
+				problems.push(tr('notice.notFound', { ref }));
 				continue;
 			}
 			const { file, subpath } = parsed;
@@ -367,7 +368,7 @@ export class SourceRegistry {
 				sources.push(src);
 				if (this.wantsReload(src, base, owner)) this.request(id, () => this.load(file, subpath, options, claim));
 			} else if (this.missing.has(id)) {
-				problems.push(file.extension === 'csv' ? `CSV vide ou sans en-tête : ${ref}` : `bloc CSV introuvable : ${ref}`);
+				problems.push(tr(file.extension === 'csv' ? 'problem.emptyCsv' : 'problem.blockNotFound', { ref }));
 			} else {
 				this.request(id, () => this.load(file, subpath, options, claim));
 			}
@@ -383,7 +384,7 @@ export class SourceRegistry {
 			const conflict = `${src.id}|${owner}`;
 			if (!this.conflicts.has(conflict)) {
 				this.conflicts.add(conflict);
-				new Notice(`CSV Bases : ${src.label} utilise déjà les csvOptions de ${src.optionsFrom}. Celles de ${owner} sont ignorées.`);
+				new Notice(tr('notice.prefix') + tr('notice.optionsConflict', { source: src.label, from: src.optionsFrom ?? '', owner }));
 			}
 			return false;
 		}
@@ -406,12 +407,12 @@ export class SourceRegistry {
 		await this.app.vault.process(src.file, text => {
 			const ex = this.extract(src, text);
 			if (!ex) {
-				error = new Error('bloc CSV introuvable');
+				error = new Error(tr('error.blockNotFound'));
 				return text;
 			}
 			const t = readTable(ex.csv);
 			if (t.rows.length === 0) {
-				error = new Error('CSV vide ou sans en-tête');
+				error = new Error(tr('error.emptyCsv'));
 				return text;
 			}
 			try {
@@ -424,14 +425,14 @@ export class SourceRegistry {
 		});
 		const failure = error as Error | null;
 		if (failure) {
-			new Notice('CSV Bases : ' + failure.message);
+			new Notice(tr('notice.prefix') + failure.message);
 			throw failure;
 		}
 	}
 
 	private sourceOf(vf: VirtualFile): Source {
 		const src = this.sources.get(vf.csvBases.source);
-		if (!src) throw new Error('Source CSV introuvable : ' + vf.csvBases.source);
+		if (!src) throw new Error(tr('error.sourceNotFound', { source: vf.csvBases.source }));
 		return src;
 	}
 
@@ -442,20 +443,20 @@ export class SourceRegistry {
 			const k = info.keyIndex;
 			if (t.rows[i] && sanitize(t.rows[i][k] ?? '') === vf.basename) return i;
 			const found = t.rows.findIndex((r, j) => j > 0 && sanitize(r[k] ?? '') === vf.basename);
-			if (found < 0) throw new Error(`ligne introuvable (${vf.basename})`);
+			if (found < 0) throw new Error(tr('error.rowNotFound', { name: vf.basename }));
 			return found;
 		}
-		if (i >= t.rows.length) throw new Error(`ligne introuvable (${vf.basename})`);
+		if (i >= t.rows.length) throw new Error(tr('error.rowNotFound', { name: vf.basename }));
 		const current = rowToFrontmatter(headerNames(t.rows[0]), t.rows[i], opts);
 		if (!sameRow(current, info.row, info.header)) {
-			throw new Error(`${vf.basename} a changé dans le fichier depuis son chargement : rien n'a été écrit. Réessayez après le rechargement.`);
+			throw new Error(tr('error.rowChanged', { name: vf.basename }));
 		}
 		return i;
 	}
 
 	private reportColumns(src: Source, added: string[], ignored: string[]): void {
-		if (added.length) new Notice(`CSV Bases : colonne(s) ajoutée(s) à ${src.label} : ${added.join(', ')}`);
-		if (ignored.length) new Notice(`CSV Bases : propriété(s) ignorée(s), absentes de ${src.label} : ${ignored.join(', ')}`);
+		if (added.length) new Notice(tr('notice.prefix') + tr('notice.columnsAdded', { source: src.label, columns: added.join(', ') }));
+		if (ignored.length) new Notice(tr('notice.prefix') + tr('notice.propertiesIgnored', { source: src.label, columns: ignored.join(', ') }));
 	}
 
 	async writeRow(vf: VirtualFile, fn: (fm: Frontmatter) => void, allowNew = this.allowNewColumns()): Promise<void> {
@@ -528,7 +529,7 @@ export class SourceRegistry {
 				fm[col] = key;
 				created = key;
 			} else {
-				created = `ligne-${t.rows.length}`;
+				created = `${tr('row.prefix')}-${t.rows.length}`;
 			}
 			t.rows.push(frontmatterToRow(t, fm, opts));
 		});
@@ -572,7 +573,7 @@ export class SourceRegistry {
 			id = newBlockId();
 			return insertBlockId(scan, b, id);
 		});
-		if (!id) throw new Error('bloc CSV introuvable');
+		if (!id) throw new Error(tr('error.blockNotFound'));
 		return '^' + id;
 	}
 

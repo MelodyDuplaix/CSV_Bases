@@ -14,6 +14,7 @@ import {
 } from './internal';
 import type { Frontmatter } from './csv';
 import type CsvBasesPlugin from './main';
+import { t } from './i18n';
 
 type OrigFn = (...args: unknown[]) => unknown;
 type WrappedFn = (...args: never[]) => unknown;
@@ -131,7 +132,7 @@ export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu:
 		const sources = controller ? plugin.registry.sourcesFor(controller)?.sources : null;
 		if (!sources) return orig.apply(this, [name, cb]);
 		if (sources.length === 0) {
-			plugin.notice('source CSV introuvable.');
+			plugin.notice(t('notice.csvSourceNotFound'));
 			return undefined;
 		}
 		plugin.openNewRow(sources[0], typeof name === 'string' ? name : '', cb);
