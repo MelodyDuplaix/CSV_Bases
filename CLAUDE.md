@@ -6,9 +6,9 @@ Mémoire technique pour reprendre le travail sur ce plugin. À lire en entier av
 
 Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
 
-- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.10.0 (API Bases), mais seule la 1.16 a été testée. Types `obsidian` utilisés pour vérifier le code : 1.16.0.
+- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.16.0 depuis la 0.1.1 (l'onglet de réglages utilise l'API déclarative, apparue en 1.13). Types `obsidian` utilisés pour vérifier le code : 1.16.0.
 - Auteure : Melody. L'interface et la doc sont **en français**.
-- Statut : publié en 0.1.0 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Statut : publié en 0.1.1 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
 - Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans le README).
 
 ## Conventions du projet
@@ -32,7 +32,7 @@ src/
   options.ts    fonctions pures : lecture de csvOptions (testées)
   markdown.ts   fonctions pures : repérage des blocs ```csv, titres, ^id (testées)
   toolbar.ts    bouton « Source CSV » injecté dans la barre d'outils des bases
-  settings.ts   réglages + onglet de réglages
+  settings.ts   réglages + onglet de réglages (API déclarative getSettingDefinitions / getControlValue / setControlValue)
   ui/modals.ts  formulaire d'une ligne, confirmation, sélecteur de source
 tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 ```
@@ -165,7 +165,10 @@ Autres faits utiles :
 ## Développement
 
 - `npm install`, puis `npm run dev` (watch). `dev.config.json` (`pluginDir`) ou `CSV_BASES_PLUGIN_DIR` copie le build dans le coffre de test.
-- `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
+- `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. `npm run lint` = `eslint .` avec `eslint-plugin-obsidianmd` (config `recommended`, `eslint.config.mjs`) : c'est le lint de la revue automatique d'Obsidian, il doit rester à 0 problème (CI : `ci.yml` et `release.yml`).
+- Conflit de règles : `obsidianmd/prefer-instanceof` réclame `el.instanceOf(HTMLElement)`, que `@typescript-eslint/no-deprecated` signale comme déprécié en 1.16. Éviter les deux (test de propriété, par ex. `'blur' in el`).
+- Releases : `release.yml` publie une attestation de provenance (`actions/attest-build-provenance`) pour les trois fichiers ; la revue d'Obsidian la recommande.
+- Vault Enumeration (signalé par la revue) : `getFiles`/`getMarkdownFiles` ne servent qu'au sélecteur de source (`collectItems`) et à `updateBaseReferences` après un renommage. Documenté dans le README (« Accès au coffre »). Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
 - ⚠️ vitest 1.x sous Windows : lancé depuis `c:\…` (minuscule, cas du terminal VS Code), il répond « No test suite found ». Lancer depuis `C:\…` (PowerShell : `Set-Location 'C:\Users\melos\Documents\CSV_Bases'`).
 - Test dans Obsidian en ligne de commande : `obsidian vault=test eval code="…"` (CLI officielle). Pour recharger le plugin de façon fiable : `app.plugins.disablePlugin('csv-bases')` puis `enablePlugin`.
 - Rechargement à chaud : le plugin **Developer Toolbox** est installé dans le coffre de test. Ajouter `csv-bases` à `tools.reloader.devPluginIds` dans ses réglages pour recharger le plugin à chaque build.
