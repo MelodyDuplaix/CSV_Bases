@@ -1,3 +1,4 @@
+import { around } from 'monkey-around';
 import { WorkspaceLeaf } from 'obsidian';
 import {
 	BasesContext,
@@ -18,14 +19,8 @@ export class Patcher {
 	private restorers: (() => void)[] = [];
 
 	patch(obj: object, name: string, wrap: (orig: AnyFn) => AnyFn): void {
-		const target = obj as Record<string, unknown>;
-		const own = Object.prototype.hasOwnProperty.call(target, name);
-		const orig = target[name] as AnyFn;
-		target[name] = wrap(orig);
-		this.restorers.push(() => {
-			if (own) target[name] = orig;
-			else delete target[name];
-		});
+		const factories: Record<string, (orig: AnyFn) => AnyFn> = { [name]: wrap };
+		this.restorers.push(around(obj as Record<string, AnyFn>, factories));
 	}
 
 	restoreAll(): void {
