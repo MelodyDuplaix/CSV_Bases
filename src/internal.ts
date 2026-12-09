@@ -1,0 +1,140 @@
+import { App, BasesEntry, Component, FileView, ObjectValue, QueryController, TFile, TFolder, Vault, WorkspaceLeaf } from 'obsidian';
+import type { Frontmatter } from './csv';
+
+export interface BasesQuery {
+	file?: TFile;
+	unrecognizedData: Record<string, unknown>;
+	save?: () => void;
+}
+
+export interface BasesContext {
+	filter: { test(entry: BasesEntry): boolean } | null;
+}
+
+export interface NewItemCallback {
+	(frontmatter: Frontmatter, file: TFile): void;
+}
+
+export interface NewItemMenu {
+	queryController?: InternalQueryController;
+	open(name?: string, cb?: NewItemCallback): Promise<void>;
+}
+
+export interface InternalQueryController extends Component {
+	app: App;
+	query: BasesQuery | null;
+	ctx: BasesContext | null;
+	results: Map<TFile, BasesEntry>;
+	errors: Set<string>;
+	queue: { stop(): void };
+	initialScan: boolean;
+	queryState: string | null;
+	viewHeaderEl?: HTMLElement;
+	newItemMenu?: NewItemMenu;
+	readonly sourcePath: string;
+	_loaded: boolean;
+	csvBasesKey?: string | null;
+	setQuery(query: BasesQuery | Error): void;
+	runQuery(ctx: BasesContext): void;
+	addResult(file: TFile, entry: BasesEntry): void;
+	update(): void;
+	requestNotifyView(): void;
+}
+
+export interface PropertyInfo {
+	name: string;
+	widget: string;
+}
+
+export interface MetadataTypeManager {
+	properties: Record<string, PropertyInfo>;
+	getAllProperties(): Record<string, PropertyInfo>;
+	getPropertyInfo(name: string): PropertyInfo;
+}
+
+export interface RowInfo {
+	source: string;
+	label: string;
+	index: number;
+	keyed: boolean;
+	header: string[];
+	row: Frontmatter;
+}
+
+export type VirtualFile = TFile & { csvBases: RowInfo };
+
+type InternalEntry = BasesEntry & { frontmatter: Frontmatter; note: unknown };
+
+const EntryCtor = BasesEntry as unknown as new (ctx: BasesContext, file: TFile) => InternalEntry;
+const ObjectValueStatic = ObjectValue as unknown as { fromFrontMatter(app: App, file: TFile, fm: Frontmatter): unknown };
+const TFileCtor = TFile as unknown as new (vault: Vault, path: string) => TFile;
+const TFolderCtor = TFolder as unknown as new (vault: Vault, path: string) => TFolder;
+
+export const queryControllerProto = QueryController.prototype as unknown as InternalQueryController;
+
+export function isVirtual(file: unknown): file is VirtualFile {
+	return !!file && typeof file === 'object' && 'csvBases' in file;
+}
+
+export function asController(c: unknown): InternalQueryController {
+	return c as InternalQueryController;
+}
+
+export function metadataTypeManager(app: App): MetadataTypeManager {
+	return (app as unknown as { metadataTypeManager: MetadataTypeManager }).metadataTypeManager;
+}
+
+export function createEntry(app: App, ctx: BasesContext, file: VirtualFile): BasesEntry {
+	const entry = new EntryCtor(ctx, file);
+	entry.frontmatter = file.csvBases.row;
+	entry.note = ObjectValueStatic.fromFrontMatter(app, file, file.csvBases.row);
+	return entry;
+}
+
+export function createVirtualFile(vault: Vault, path: string, parent: TFolder, source: TFile, info: RowInfo): VirtualFile {
+	const vf = new TFileCtor(vault, path) as VirtualFile;
+	vf.parent = parent;
+	vf.stat = { ...source.stat };
+	vf.csvBases = info;
+	return vf;
+}
+
+export function createVirtualFolder(vault: Vault, path: string): TFolder {
+	return new TFolderCtor(vault, path);
+}
+
+export function controllerOfLeaf(leaf: WorkspaceLeaf): InternalQueryController | null {
+	const view = leaf.view as unknown as { controller?: InternalQueryController };
+	return view.controller ?? null;
+}
+
+export function isExtensionRegistered(app: App, ext: string): boolean {
+	const registry = (app as unknown as { viewRegistry?: { isExtensionRegistered(e: string): boolean } }).viewRegistry;
+	return !!registry && registry.isExtensionRegistered(ext);
+}
+
+export function baseFileOf(app: App, controller: InternalQueryController): TFile | null {
+	const file = controller.query?.file;
+	if (file instanceof TFile && file.extension === 'base') return file;
+	for (const leaf of app.workspace.getLeavesOfType('bases')) {
+		if (controllerOfLeaf(leaf) !== controller) continue;
+		const view = leaf.view;
+		if (view instanceof FileView && view.file?.extension === 'base') return view.file;
+	}
+	return null;
+}
+
+export function openWithDefaultApp(app: App, path: string): boolean {
+	const fn = (app as unknown as { openWithDefaultApp?: (p: string) => void }).openWithDefaultApp;
+	if (!fn) return false;
+	fn.call(app, path);
+	return true;
+}
+
+export function availablePath(app: App, pathWithoutExt: string, ext: string): string {
+	const vault = app.vault as unknown as { getAvailablePath?: (p: string, e: string) => string };
+	if (vault.getAvailablePath) return vault.getAvailablePath(pathWithoutExt, ext);
+	let candidate = `${pathWithoutExt}.${ext}`;
+	for (let n = 1; app.vault.getAbstractFileByPath(candidate); n++) candidate = `${pathWithoutExt} ${n}.${ext}`;
+	return candidate;
+}

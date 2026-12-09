@@ -1,0 +1,378 @@
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
+import { CsvOptions, headerNames, readTable, rowKeys } from './csv';
+import { MarkdownScan, newBlockId, scanMarkdown } from './markdown';
+import {
+	BasesContext,
+	InternalQueryController,
+	NewItemCallback,
+	VirtualFile,
+	controllerOfLeaf,
+	createEntry,
+	isExtensionRegistered,
+	availablePath,
+	isVirtual,
+	openWithDefaultApp
+} from './internal';
+import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchWrites } from './patches';
+import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
+import { Source, SourceItem, SourceRegistry } from './sources';
+import { ToolbarButtons } from './toolbar';
+import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
+
+export default class CsvBasesPlugin extends Plugin {
+	settings: CsvBasesSettings = { ...DEFAULT_SETTINGS };
+	registry!: SourceRegistry;
+	toolbar!: ToolbarButtons;
+	controllers = new Set<InternalQueryController>();
+	private patcher = new Patcher();
+	private newItemPatched = false;
+	private requestRefresh = debounce(() => this.refreshControllers(true), 150, true);
+
+	async onload(): Promise<void> {
+		await this.loadSettings();
+		this.registry = new SourceRegistry(this.app, () => this.csvOptions(), () => this.requestRefresh());
+		this.toolbar = new ToolbarButtons(this);
+
+		patchQueryController(this, this.patcher);
+		patchPropertyTypes(this, this.patcher);
+		patchOpening(this, this.patcher);
+		patchWrites(this, this.patcher);
+
+		this.addSettingTab(new CsvBasesSettingTab(this.app, this));
+		this.registerCommands();
+		this.registerMenus();
+
+		this.app.workspace.onLayoutReady(async () => {
+			await this.registry.loadAll();
+			this.registerEvent(this.app.vault.on('modify', f => void this.onFileChanged(f)));
+			this.registerEvent(this.app.vault.on('create', f => void this.onFileChanged(f)));
+			this.registerEvent(this.app.vault.on('delete', f => this.onFileRemoved(f.path)));
+			this.registerEvent(this.app.vault.on('rename', (f, old) => {
+				this.onFileRemoved(old);
+				void this.onFileChanged(f);
+			}));
+			this.refreshControllers(false);
+		});
+	}
+
+	onunload(): void {
+		this.patcher.restoreAll();
+		this.newItemPatched = false;
+		this.registry.clear();
+		this.collectControllers();
+		for (const c of this.controllers) {
+			this.toolbar.remove(c);
+			if (!c.results) continue;
+			for (const k of [...c.results.keys()]) if (isVirtual(k)) c.results.delete(k);
+			if (c._loaded && c.query) {
+				c.queryState = '';
+				c.update();
+			}
+		}
+		this.controllers.clear();
+	}
+
+	async loadSettings(): Promise<void> {
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+	}
+
+	async saveSettings(reloadSources = false): Promise<void> {
+		await this.saveData(this.settings);
+		if (reloadSources) await this.registry.reloadAll();
+		this.refreshControllers(false);
+	}
+
+	csvOptions(): CsvOptions {
+		const { detectTypes, decimalSeparator, listSeparator } = this.settings;
+		return { detectTypes, decimalSeparator, listSeparator };
+	}
+
+	notice(message: string): void {
+		new Notice('CSV Bases : ' + message);
+	}
+
+	private async onFileChanged(file: unknown): Promise<void> {
+		if (!(file instanceof TFile)) return;
+		if (await this.registry.onFileChanged(file)) this.requestRefresh();
+	}
+
+	private onFileRemoved(path: string): void {
+		if (this.registry.onFileRemoved(path)) this.requestRefresh();
+	}
+
+	private collectControllers(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType('bases')) {
+			const c = controllerOfLeaf(leaf);
+			if (c) this.controllers.add(c);
+		}
+	}
+
+	refreshControllers(csvOnly: boolean): void {
+		this.collectControllers();
+		for (const c of [...this.controllers]) {
+			if (!c._loaded) {
+				this.controllers.delete(c);
+				continue;
+			}
+			this.toolbar.update(c);
+			if (!c.query) continue;
+			const key = csvKeyOf(c.query);
+			if (csvOnly && key === null) continue;
+			c.csvBasesKey = key;
+			c.queryState = '';
+			c.update();
+		}
+	}
+
+	runCsvQuery(controller: InternalQueryController, ctx: BasesContext, sources: Source[]): void {
+		if (!this.newItemPatched && controller.newItemMenu) {
+			this.newItemPatched = true;
+			patchNewItemMenu(this, this.patcher, controller.newItemMenu);
+		}
+		controller.queue.stop();
+		controller.errors.clear();
+		controller.results.clear();
+		controller.initialScan = false;
+		if (ctx) {
+			for (const src of sources) {
+				for (const vf of src.files) {
+					try {
+						const entry = createEntry(this.app, ctx, vf);
+						if (!ctx.filter || ctx.filter.test(entry)) controller.addResult(vf, entry);
+					} catch (e) {
+						console.warn('[csv-bases]', vf.path, e);
+					}
+				}
+			}
+		}
+		controller.requestNotifyView();
+	}
+
+	openRow(vf: VirtualFile): Promise<void> {
+		if (this.settings.rowClickAction === 'source') {
+			const src = this.registry.getSource(vf.csvBases.source);
+			if (src) {
+				void this.openSource(src);
+				return Promise.resolve();
+			}
+		}
+		new RowModal(this, vf).open();
+		return Promise.resolve();
+	}
+
+	async requestRowDeletion(vf: VirtualFile): Promise<void> {
+		if (!this.settings.confirmRowDeletion) {
+			await this.registry.deleteRow(vf);
+			return;
+		}
+		new ConfirmModal(
+			this.app,
+			'Supprimer la ligne',
+			`Supprimer « ${vf.basename} » de ${vf.csvBases.label} ?`,
+			() => this.registry.deleteRow(vf)
+		).open();
+	}
+
+	async addRow(src: Source, name: string, cb?: NewItemCallback): Promise<void> {
+		const created = await this.registry.addRow(src, name, this.settings.newRowName, cb);
+		this.notice(`ligne « ${created} » ajoutée.`);
+	}
+
+	private async openSource(src: Source): Promise<void> {
+		if (src.kind === 'block') {
+			await this.app.workspace.openLinkText(`${src.file.path}${src.selector ? '#' + src.selector : ''}`, '', false);
+			return;
+		}
+		await this.openFile(src.file);
+	}
+
+	private async openFile(file: TFile): Promise<void> {
+		if (file.extension === 'md' || isExtensionRegistered(this.app, file.extension)) {
+			await this.app.workspace.getLeaf(false).openFile(file);
+		} else if (!openWithDefaultApp(this.app, file.path)) {
+			this.notice(`aucune vue ne sait ouvrir les fichiers .${file.extension}.`);
+		}
+	}
+
+	async openReference(ref: string, from: string): Promise<void> {
+		const parsed = this.registry.parseReference(ref, from);
+		if (!parsed) {
+			this.notice(`source introuvable : ${ref}`);
+			return;
+		}
+		if (parsed.file.extension === 'md') {
+			await this.app.workspace.openLinkText(`${parsed.file.path}${parsed.subpath ? '#' + parsed.subpath : ''}`, from, false);
+		} else {
+			await this.openFile(parsed.file);
+		}
+	}
+
+	async pickSource(base: TFile, controller: InternalQueryController | null, mode: 'replace' | 'append'): Promise<void> {
+		const items = await this.registry.collectItems();
+		if (items.length === 0) {
+			this.notice('aucun fichier CSV ni bloc ```csv dans le coffre.');
+			return;
+		}
+		new SourceSuggestModal(this.app, items, async item => {
+			const selector = await this.registry.selectorFor(item);
+			const link = this.registry.linkFor(item.file, selector, base.path);
+			const current = controller ? this.registry.references(controller) ?? [] : await this.readBaseReferences(base);
+			const links = mode === 'append' ? [...current.filter(l => l !== link), link] : [link];
+			await this.setSources(base, links, controller);
+		}).open();
+	}
+
+	private async readBaseReferences(base: TFile): Promise<string[]> {
+		const text = await this.app.vault.cachedRead(base);
+		const data = (text.trim() ? parseYaml(text) : null) as Record<string, unknown> | null;
+		const raw = data?.csv;
+		if (raw === undefined || raw === null) return [];
+		return (Array.isArray(raw) ? raw : [raw]).filter((x): x is string => typeof x === 'string');
+	}
+
+	async setSources(base: TFile, links: string[] | null, controller: InternalQueryController | null): Promise<void> {
+		const value = !links || links.length === 0 ? null : links.length === 1 ? links[0] : links;
+		const query = controller?.query;
+		if (query && query.file === base && typeof query.save === 'function') {
+			if (value === null) delete query.unrecognizedData.csv;
+			else query.unrecognizedData.csv = value;
+			query.save();
+		} else {
+			await this.app.vault.process(base, text => {
+				const data = ((text.trim() ? parseYaml(text) : null) ?? {}) as Record<string, unknown>;
+				delete data.csv;
+				const out = value === null ? data : Object.assign({ csv: value }, data);
+				return Object.keys(out).length ? stringifyYaml(out) : '';
+			});
+		}
+		this.notice(value === null ? 'source retirée.' : `source : ${Array.isArray(value) ? value.join(', ') : value}`);
+	}
+
+	private async createBaseFromItem(item: SourceItem): Promise<void> {
+		const selector = await this.registry.selectorFor(item);
+		const src = await this.registry.sourceForItem(item, selector);
+		await this.createBase(item.file, selector, src?.header ?? [], src?.keyed ?? true);
+	}
+
+	private async createBaseFromEditorBlock(editor: Editor, file: TFile, scan: MarkdownScan, index: number): Promise<void> {
+		const block = scan.blocks[index];
+		let selector = '';
+		if (block.id) selector = '^' + block.id;
+		else if (index > 0) {
+			const id = newBlockId();
+			editor.replaceRange(scan.eol + '^' + id, { line: block.end, ch: editor.getLine(block.end).length });
+			selector = '^' + id;
+		}
+		const t = readTable(scan.lines.slice(block.start + 1, block.end).join('\n'));
+		const header = t.rows.length ? headerNames(t.rows[0]) : [];
+		const { keyed } = rowKeys(t.rows.slice(1));
+		await this.createBase(file, selector, header, keyed);
+	}
+
+	private async createBase(file: TFile, selector: string, header: string[], keyed: boolean): Promise<void> {
+		const folder = file.parent?.path ?? '';
+		const name = file.extension === 'csv' ? file.basename : `${file.basename} - CSV`;
+		const path = availablePath(this.app, normalizePath(`${folder}/${name}`), 'base');
+		const columns = keyed ? header.slice(1) : header;
+		const data = {
+			csv: this.registry.linkFor(file, selector, path),
+			views: [{ type: 'table', name: 'Tableau', order: ['file.name', ...columns] }]
+		};
+		const base = await this.app.vault.create(path, stringifyYaml(data));
+		await this.app.workspace.getLeaf(false).openFile(base);
+	}
+
+	private activeBase(): TFile | null {
+		const f = this.app.workspace.getActiveFile();
+		return f && f.extension === 'base' ? f : null;
+	}
+
+	private activeController(base: TFile): InternalQueryController | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const c = leaf ? controllerOfLeaf(leaf) : null;
+		return c && c.query?.file === base ? c : null;
+	}
+
+	private registerCommands(): void {
+		this.addCommand({
+			id: 'set-csv-source',
+			name: 'Définir la source CSV de cette base',
+			checkCallback: checking => {
+				const base = this.activeBase();
+				if (!base) return false;
+				if (!checking) void this.pickSource(base, this.activeController(base), 'replace');
+				return true;
+			}
+		});
+		this.addCommand({
+			id: 'add-csv-source',
+			name: 'Ajouter une source CSV à cette base',
+			checkCallback: checking => {
+				const base = this.activeBase();
+				if (!base) return false;
+				if (!checking) void this.pickSource(base, this.activeController(base), 'append');
+				return true;
+			}
+		});
+		this.addCommand({
+			id: 'remove-csv-source',
+			name: 'Retirer la source CSV de cette base',
+			checkCallback: checking => {
+				const base = this.activeBase();
+				if (!base) return false;
+				if (!checking) void this.setSources(base, null, this.activeController(base));
+				return true;
+			}
+		});
+		this.addCommand({
+			id: 'create-base-from-csv',
+			name: 'Créer une base à partir d\'un CSV ou d\'un bloc CSV',
+			callback: async () => {
+				const items = await this.registry.collectItems();
+				new SourceSuggestModal(this.app, items, item => void this.createBaseFromItem(item)).open();
+			}
+		});
+		this.addCommand({
+			id: 'reload-sources',
+			name: 'Recharger toutes les sources CSV',
+			callback: async () => {
+				await this.registry.loadAll();
+				await this.registry.reloadAll();
+				this.refreshControllers(false);
+				this.notice(`${this.registry.listSources().length} source(s) rechargée(s).`);
+			}
+		});
+	}
+
+	private registerMenus(): void {
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (!(file instanceof TFile) || isVirtual(file)) return;
+			if (file.extension === 'base') {
+				menu.addItem(item => item
+					.setSection('action')
+					.setTitle('Définir la source CSV…')
+					.setIcon('lucide-sheet')
+					.onClick(() => void this.pickSource(file, null, 'replace')));
+			} else if (file.extension === 'csv') {
+				menu.addItem(item => item
+					.setSection('action')
+					.setTitle('Créer une base à partir de ce CSV')
+					.setIcon('lucide-layout-list')
+					.onClick(() => void this.createBaseFromItem({ kind: 'file', file })));
+			}
+		}));
+		this.registerEvent(this.app.workspace.on('editor-menu', (menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
+			const file = info.file;
+			if (!file || file.extension !== 'md') return;
+			const scan = scanMarkdown(editor.getValue());
+			const line = editor.getCursor().line;
+			const index = scan.blocks.findIndex(b => line >= b.start && line <= b.end);
+			if (index < 0) return;
+			menu.addItem(item => item
+				.setSection('action')
+				.setTitle('Créer une base à partir de ce bloc CSV')
+				.setIcon('lucide-layout-list')
+				.onClick(() => void this.createBaseFromEditorBlock(editor, file, scan, index)));
+		}));
+	}
+}
