@@ -4,8 +4,7 @@ Obsidian plugin that uses **a CSV file** or **a ```` ```csv ```` block in a note
 
 Each CSV row becomes an entry of the base, so it shows up in **every view**: table, cards, list, kanban, and views added by other plugins (tested with Agate). Changes made from the base are written back to the CSV.
 
-> [!NOTE]
-> This plugin was developed with the help of generative AI. Every feature was designed and specified by the author, and the code was reviewed and tested by hand in Obsidian.
+> **Note:** This plugin was developed with the help of generative AI. Every feature was designed and specified by the author, and the code was reviewed and tested by hand in Obsidian.
 
 > ⚠️ The plugin relies on internal Bases APIs (monkey-patching). It may break when Obsidian is updated. Tested on Obsidian 1.16.
 
