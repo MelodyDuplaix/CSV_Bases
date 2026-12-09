@@ -7,6 +7,7 @@ import {
 	NewItemCallback,
 	NewItemMenu,
 	isVirtual,
+	metadataCacheValues,
 	metadataTypeManager,
 	queryControllerProto
 } from './internal';
@@ -124,5 +125,17 @@ export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu:
 			return;
 		}
 		await plugin.addRow(sources[0], typeof name === 'string' ? name : '', cb);
+	});
+}
+
+export function patchValueSuggestions(plugin: CsvBasesPlugin, patcher: Patcher): void {
+	patcher.patch(metadataCacheValues(plugin.app), 'getFrontmatterPropertyValuesForKey', orig => function (this: unknown, key: string) {
+		const values = orig.apply(this, [key]) as string[];
+		const source = plugin.suggestionSource;
+		if (!source) return values;
+		const extra = plugin.registry.columnValues(source, key);
+		if (extra.length === 0) return values;
+		const seen = new Set(values);
+		return [...values, ...extra.filter(v => !seen.has(v))];
 	});
 }

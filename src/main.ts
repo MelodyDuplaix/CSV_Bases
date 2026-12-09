@@ -13,7 +13,7 @@ import {
 	isVirtual,
 	openWithDefaultApp
 } from './internal';
-import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchWrites } from './patches';
+import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchValueSuggestions, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
 import { matchesPath, referencesOf, replaceReference, splitReference } from './links';
@@ -25,6 +25,7 @@ export default class CsvBasesPlugin extends Plugin {
 	registry!: SourceRegistry;
 	toolbar!: ToolbarButtons;
 	controllers = new Set<InternalQueryController>();
+	suggestionSource: string | null = null;
 	private patcher = new Patcher();
 	private newItemPatched = false;
 	private requestRefresh = debounce(() => this.refreshControllers(true), 150, true);
@@ -43,6 +44,7 @@ export default class CsvBasesPlugin extends Plugin {
 		patchPropertyTypes(this, this.patcher);
 		patchOpening(this, this.patcher);
 		patchWrites(this, this.patcher);
+		patchValueSuggestions(this, this.patcher);
 
 		this.addSettingTab(new CsvBasesSettingTab(this.app, this));
 		this.registerCommands();

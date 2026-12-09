@@ -3,13 +3,91 @@
 	font-size: var(--font-ui-smaller);
 }
 
-.csv-bases-modal .csv-bases-fields .setting-item {
-	padding: var(--size-4-2) 0;
+.csv-bases-modal .csv-bases-fields {
+	display: flex;
+	flex-direction: column;
+	margin-bottom: var(--size-4-4);
 }
 
-.csv-bases-modal .csv-bases-fields .setting-item-control input[type="text"] {
+.csv-bases-field {
+	display: grid;
+	grid-template-columns: minmax(8em, 32%) minmax(0, 1fr);
+	align-items: start;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) var(--size-2-3);
+	border-radius: var(--radius-s);
+}
+
+.csv-bases-field:hover,
+.csv-bases-field:focus-within {
+	background-color: var(--background-modifier-hover);
+}
+
+.csv-bases-field-key {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-3);
+	min-height: var(--input-height);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	min-width: 0;
+}
+
+.csv-bases-field-icon {
+	display: flex;
+	flex-shrink: 0;
+	color: var(--text-faint);
+}
+
+.csv-bases-field-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.csv-bases-field-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.csv-bases-field-value {
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	min-height: var(--input-height);
+}
+
+.csv-bases-field-value > * {
+	flex: 1;
+	min-width: 0;
+}
+
+.csv-bases-field-value > input[type="checkbox"],
+.csv-bases-field-value > .metadata-input-checkbox {
+	flex: none;
+}
+
+.csv-bases-field-value input:not([type="checkbox"]) {
+	border-color: transparent;
+	background-color: transparent;
+	box-shadow: none;
+}
+
+.csv-bases-field-value input:not([type="checkbox"]):hover,
+.csv-bases-field-value input:not([type="checkbox"]):focus {
+	border-color: var(--background-modifier-border);
+}
+
+.csv-bases-field-value .metadata-input-longtext {
+	padding: var(--input-padding);
+}
+
+.csv-bases-field-input {
 	width: 100%;
-	min-width: 16em;
+}
+
+.csv-bases-toolbar-button.csv-bases-has-problem {
+	color: var(--text-warning);
 }
 
 .csv-bases-toolbar-label {
@@ -17,8 +95,4 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.csv-bases-toolbar-button.csv-bases-has-problem {
-	color: var(--text-warning);
 }
