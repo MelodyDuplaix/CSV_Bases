@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_CSV_OPTIONS,
+	applyRowChanges,
+	columnType,
 	detectDelimiter,
 	frontmatterToRow,
 	headerNames,
 	readTable,
 	rowKeys,
 	rowToFrontmatter,
+	sameRow,
+	splitList,
 	typed,
+	typedCell,
+	widgetFor,
 	writeTable
 } from '../src/csv';
 
@@ -88,5 +94,114 @@ describe('écriture', () => {
 		const t = readTable('a,b\n1,2\n');
 		const fm = { a: 1, b: ['x', 'y'] };
 		expect(frontmatterToRow(t, fm, { ...DEFAULT_CSV_OPTIONS, listSeparator: ' | ' })).toEqual(['1', 'x | y']);
+	});
+});
+
+describe('fidélité des écritures', () => {
+	const TEXT = 'id;code;prix;actif;titre\n1;007;1.50;TRUE;Dune\n2;01234;2.00;FALSE;Fondation\n';
+
+	function edit(change: (fm: Record<string, unknown>) => void, allowNew = true) {
+		const t = readTable(TEXT);
+		const before = rowToFrontmatter(headerNames(t.rows[0]), t.rows[1]);
+		const after = JSON.parse(JSON.stringify(before));
+		change(after);
+		const result = applyRowChanges(t, 1, before, after, DEFAULT_CSV_OPTIONS, allowNew);
+		return { t, result };
+	}
+
+	it('garde les zéros initiaux et les grands identifiants en texte', () => {
+		expect(typed('007')).toBe('007');
+		expect(typed('01234')).toBe('01234');
+		expect(typed('0')).toBe(0);
+		expect(typed('0,5')).toBe(0.5);
+		expect(typed('1234567890123456789')).toBe('1234567890123456789');
+		expect(typed('-12')).toBe(-12);
+	});
+
+	it('ne touche pas aux cellules qui n\'ont pas changé', () => {
+		const { t } = edit(fm => {
+			fm.titre = 'Dune (poche)';
+		});
+		expect(t.rows[1]).toEqual(['1', '007', '1.50', 'TRUE', 'Dune (poche)']);
+	});
+
+	it('reformate seulement la cellule modifiée', () => {
+		const { t } = edit(fm => {
+			fm.prix = 3.25;
+			fm.actif = false;
+		});
+		expect(t.rows[1]).toEqual(['1', '007', '3.25', 'false', 'Dune']);
+	});
+
+	it('vide la cellule d\'une propriété supprimée', () => {
+		const { t } = edit(fm => {
+			delete fm.titre;
+		});
+		expect(t.rows[1][4]).toBe('');
+	});
+
+	it('ajoute ou ignore une nouvelle colonne selon le réglage', () => {
+		const added = edit(fm => {
+			fm.genre = 'SF';
+		});
+		expect(added.result.added).toEqual(['genre']);
+		expect(added.t.rows[0]).toContain('genre');
+		expect(added.t.rows[1][5]).toBe('SF');
+		const ignored = edit(fm => {
+			fm.genre = 'SF';
+		}, false);
+		expect(ignored.result.ignored).toEqual(['genre']);
+		expect(ignored.t.rows[0]).not.toContain('genre');
+	});
+
+	it('compare deux lignes sur les colonnes données', () => {
+		expect(sameRow({ a: 1, b: 'x' }, { a: 1, b: 'x', c: 2 }, ['a', 'b'])).toBe(true);
+		expect(sameRow({ a: 1 }, { a: 2 }, ['a'])).toBe(false);
+		expect(sameRow({ A: null }, {}, ['a'])).toBe(true);
+	});
+});
+
+describe('types de colonnes', () => {
+	const opts = { ...DEFAULT_CSV_OPTIONS, listSeparator: ', ' };
+
+	it('applique un type forcé', () => {
+		expect(typedCell('007', 'number', opts)).toBe(7);
+		expect(typedCell('42', 'text', opts)).toBe('42');
+		expect(typedCell('oui', 'checkbox', opts)).toBe(true);
+		expect(typedCell('non', 'checkbox', opts)).toBe(false);
+		expect(typedCell('a, b ,c', 'list', opts)).toEqual(['a', 'b', 'c']);
+		expect(typedCell('2024-05-01', 'date', opts)).toBe('2024-05-01');
+		expect(typedCell('  ', 'list', opts)).toBeNull();
+		expect(typedCell('12', undefined, opts)).toBe(12);
+	});
+
+	it('reconnaît les noms de types, en anglais ou en français', () => {
+		expect(columnType('liste')).toBe('list');
+		expect(columnType('Date')).toBe('date');
+		expect(columnType('booléen')).toBe('checkbox');
+		expect(columnType('inconnu')).toBeNull();
+	});
+
+	it('déduit le widget d\'une colonne', () => {
+		expect(widgetFor(['2024-01-02', null, '2023-12-31'])).toBe('date');
+		expect(widgetFor(['2024-01-02T10:00', '2024-01-02'])).toBe('datetime');
+		expect(widgetFor([['a'], ['b', 'c']])).toBe('multitext');
+		expect(widgetFor(['2024-01-02', 'demain'])).toBe('text');
+	});
+
+	it('relit une liste en tableau, quel que soit l\'espacement', () => {
+		expect(splitList('a,b , c', ', ')).toEqual(['a', 'b', 'c']);
+		expect(splitList('a | b', ' | ')).toEqual(['a', 'b']);
+		expect(splitList(['x', ' y '], ', ')).toEqual(['x', 'y']);
+		expect(splitList(null, ', ')).toEqual([]);
+	});
+
+	it('utilise une autre colonne comme identifiant', () => {
+		expect(rowKeys([['a', 'x'], ['a', 'y']], 1)).toEqual({ keys: ['x', 'y'], keyed: true });
+	});
+
+	it('ignore les séparateurs entre guillemets pour détecter le délimiteur', () => {
+		expect(detectDelimiter('"a,b,c";d;e\n1;2;3')).toBe(';');
+		expect(detectDelimiter('"x\ny,z,w";a\n1;2')).toBe(';');
 	});
 });

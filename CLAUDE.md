@@ -6,9 +6,10 @@ Mémoire technique pour reprendre le travail sur ce plugin. À lire en entier av
 
 Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
 
-- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. Types `obsidian` utilisés pour vérifier le code : 1.13.1.
+- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.10.0 (API Bases), mais seule la 1.16 a été testée. Types `obsidian` utilisés pour vérifier le code : 1.16.0.
 - Auteure : Melody. L'interface et la doc sont **en français**.
-- Statut : prototype fonctionnel, testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Statut : publié en 0.1.0 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans le README).
 
 ## Conventions du projet
 
@@ -24,14 +25,16 @@ Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans
 src/
   main.ts       plugin : cycle de vie, rafraîchissement des contrôleurs, commandes, menus, création de bases
   internal.ts   types et accès aux internes d'Obsidian/Bases (seul endroit autorisé)
-  patches.ts    Patcher (patch/restauration) + tous les monkey-patchs
-  sources.ts    SourceRegistry : chargement, lignes virtuelles, lecture/écriture des CSV et des blocs
-  csv.ts        fonctions pures : parse, détection du délimiteur, typage, réécriture (testées)
+  patches.ts    Patcher (monkey-around) + tous les monkey-patchs
+  sources.ts    SourceRegistry : chargement à la demande, lignes virtuelles, csvOptions, lecture/écriture
+  csv.ts        fonctions pures : parse, délimiteur, typage (auto ou forcé), réécriture cellule par cellule (testées)
+  links.ts      fonctions pures : références csv:, ancien chemin, remplacement dans le YAML (testées)
+  options.ts    fonctions pures : lecture de csvOptions (testées)
   markdown.ts   fonctions pures : repérage des blocs ```csv, titres, ^id (testées)
   toolbar.ts    bouton « Source CSV » injecté dans la barre d'outils des bases
   settings.ts   réglages + onglet de réglages
   ui/modals.ts  formulaire d'une ligne, confirmation, sélecteur de source
-tests/          vitest (csv.test.ts, markdown.test.ts)
+tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 ```
 
 ## Fonctionnement
@@ -39,13 +42,25 @@ tests/          vitest (csv.test.ts, markdown.test.ts)
 ### 1. Sources et lignes virtuelles (`sources.ts`)
 
 - Une **source** est un fichier CSV (`kind: 'file'`, id = chemin) ou un bloc dans une note (`kind: 'block'`, id = `chemin.md#sélecteur`).
-- Tous les `.csv` du coffre sont chargés au démarrage. Les blocs sont chargés à la demande, dès qu'une base y fait référence. `pending` évite les chargements en double, `missing` évite une boucle quand le bloc n'existe pas. On ne réessaie qu'après une modification de la note (`watched`).
+- **Chargement à la demande** : rien n'est chargé au démarrage. `sourcesFor(controller)` lance `load()` pour chaque source citée et pas encore chargée (fichier ou bloc), puis `onChanged` relance les requêtes. `pending` évite les chargements en double, `missing` (bloc absent, CSV vide) évite une boucle ; on ne réessaie qu'après une modification du fichier (`watched` pour les notes). `requests` garde, par source, les options et la base qui les a demandées : `onFileChanged` et `reloadAll` rechargent avec les mêmes options.
+- `sourcesFor` renvoie `{ sources, problems }`. `runCsvQuery` ajoute chaque **nouveau** problème à `controller.errors` (Bases les affiche en notices au prochain `notifyView`) et le garde dans `controller.csvBasesProblems` pour l'icône d'alerte du bouton.
 - Chaque ligne devient un **faux `TFile`** (`VirtualFile`), qui n'est pas enregistré dans le vault :
   - chemin : `<csv>/<clé>.md` ou `<note.md>/<sélecteur>/<clé>.md`. L'extension `.md` est **obligatoire** : le kanban natif n'autorise le déplacement que si `extension === 'md'`. Le chemin permet aussi `file.inFolder("x.csv")` ;
   - `parent` est un faux `TFolder`, nécessaire pour `file.folder` ;
   - `stat` est copié de la source, pour `file.mtime` etc. ;
   - `csvBases: RowInfo` porte la source, l'index, `keyed`, l'en-tête et la ligne typée.
-- **Clé de ligne** : la 1re colonne si toutes ses valeurs sont non vides et uniques (`keyed`), sinon `ligne-N`. `locateRow` retrouve la ligne à l'écriture par la clé (ou par l'index si non keyed).
+- **Clé de ligne** : la colonne `keyIndex` (1re, ou `csvOptions.id`) si toutes ses valeurs sont non vides et uniques (`keyed`), sinon `ligne-N`. `locateRow` retrouve la ligne à l'écriture par la clé. Sans clé, par l'index, **à condition** que la ligne relue soit identique à `vf.csvBases.row` ; sinon l'écriture est refusée (évite d'écrire sur la mauvaise ligne si le fichier a changé). `writeRow` met à jour `vf.csvBases.row` après écriture pour que les écritures rapprochées (et Annuler) restent possibles.
+
+### 1 bis. Écriture fidèle et types
+
+- `writeRow` construit le frontmatter, garde une copie `before`, applique `fn`, puis `applyRowChanges` : une cellule dont la valeur (JSON) n'a pas changé garde son **texte brut** ; seules les cellules modifiées passent par `formatValue`. Sans cela, `007` devenait `7`, `1.50` `1.5`, etc.
+- `typed()` (détection auto) laisse en texte les nombres à zéro initial et ceux de plus de 15 chiffres. `typedCell(raw, type)` applique un type forcé (`text`, `number`, `checkbox`, `date`, `datetime`, `list`).
+- Les colonnes inconnues écrites par `processFrontMatter` ne sont ajoutées que si le réglage `allowNewColumns` est actif (notice dans les deux cas). Le formulaire passe toujours `allowNew = true`.
+
+### 1 ter. `csvOptions` (options par base)
+
+- Lues dans `query.unrecognizedData.csvOptions` (comme `csv:`) par `parseSourceOptions` : `id`, `listSeparator`, `types`. `csvKeyOf` inclut `csvOptions` pour que leur modification relance la requête.
+- Elles s'appliquent à la **source** (les `VirtualFile` sont partagés entre bases, et `writeRow` ne sait pas quelle base écrit). `src.optionsFrom` = chemin de la base qui les a posées. Une autre base avec des options différentes est ignorée (notice une fois, `conflicts`). Si la base propriétaire retire ses options ou est supprimée (`releaseOptions`), la source est rechargée sans options.
 - `columns` (union des colonnes de toutes les sources, avec un type déduit) alimente le patch des propriétés.
 
 ### 2. Injection dans Bases (`patches.ts` → `main.runCsvQuery`)
@@ -62,9 +77,26 @@ tests/          vitest (csv.test.ts, markdown.test.ts)
 |---|---|
 | `metadataTypeManager.getAllProperties` / `getPropertyInfo` | Le sélecteur de propriétés (groupage, tri, filtre) liste `getAllProperties()` du coffre, pas les résultats. Sans ce patch, une colonne qui n'existe dans aucune note est absente de ces menus. Réglage `exposeColumnsAsProperties`. |
 | `workspace.openLinkText`, `WorkspaceLeaf.prototype.openLinkText` / `openFile` | Un clic sur une carte ou une ligne appelle `openLinkText(entry.file.path, "")`, et pour un chemin inexistant **Obsidian crée la note**. On intercepte pour ouvrir le formulaire (ou la source). |
+| `workspace.trigger('hover-link')` | Les cartes et lignes de Bases déclenchent l'aperçu au survol avec `linktext: entry.file.path`. Pour une ligne CSV, l'aperçu proposait « Cliquer pour la créer » (création d'une vraie note). On ignore l'événement quand `resolveVirtual` reconnaît le chemin. |
 | `fileManager.processFrontMatter` | Toutes les écritures de Bases y passent : `BasesView.updateProperty`, `createTransaction`, effacement de cellules, kanban (`moveCardToColumn`), annuler/rétablir. On réécrit la ligne dans le CSV. |
 | `fileManager.trashFile` / `promptForDeletion` | Suppression d'une ligne. |
-| prototype du menu « Nouveau » (`controller.newItemMenu`) | L'original crée un vrai fichier puis appelle `processFrontMatter` ; on ajoute une ligne à la place. Le callback `cb(fm, file)` (kanban : valeur de la colonne) est appelé sur un frontmatter vierge. Patché paresseusement au premier `runCsvQuery`. |
+| `metadataCache.getFrontmatterPropertyValuesForKey` | Suggestions des éditeurs natifs. Pendant que le formulaire est ouvert (`plugin.suggestionSource`), on ajoute les valeurs de la colonne de la source. |
+| prototype du menu « Nouveau » (`controller.newItemMenu`) | L'original crée un vrai fichier puis appelle `processFrontMatter`. On ouvre à la place le formulaire en mode `new` (`openNewRow`) : `draftRow` appelle le callback `cb(fm, file)` (kanban : valeur de la colonne) sur un frontmatter vierge pour préremplir, et la ligne n'est écrite (`addRow`) qu'à l'enregistrement. Le champ identifiant est vide, avec `newRowName` en placeholder. Patché paresseusement au premier `runCsvQuery`. |
+
+### 3 bis. Formulaire d'une ligne (`ui/modals.ts`)
+
+- Pas de focus initial : `disableInitialFocus` met `hasInitialInputFocus = false` (sinon `Modal.open` donne le focus au premier champ, ce qui ouvrait sa liste de suggestions).
+- Champ identifiant : `filterSuggestion: () => false` dans le contexte de l'éditeur natif retire les valeurs proposées (les liens `[[` restent).
+- Deux modes (`RowTarget`) : `edit` (ligne existante, avec transaction pour Ctrl+Z) et `new` (rien n'est écrit avant « Enregistrer » ; Annuler ne crée rien ; pas de bouton Supprimer).
+
+- Chaque champ est rendu par l'éditeur natif du panneau Propriétés : `metadataTypeManager.registeredTypeWidgets[type].render(el, valeur, ctx)` avec `ctx = { app, key, sourcePath, hoverSource, onChange, blur }` (signature lue dans `app.js` 1.16). Repli sur un `<input>` si l'éditeur manque ou lève une exception.
+- Type d'un champ : type forcé par `csvOptions`, sinon type assigné dans le coffre (`getAssignedWidget`), sinon type déduit de la colonne (`widgetFor`, qui reconnaît aussi les dates).
+- L'éditeur texte natif ne valide qu'au `blur` : `save()` retire d'abord le focus.
+- Annuler : `plugin.transactionFor(vf)` trouve le contrôleur qui affiche la ligne, puis `controller.view.createTransaction(async changes => …)` ; on pousse `{ file, start, end }` comme le fait Bases. Ctrl+Z dans la vue rejoue ensuite par `processFrontMatter`.
+
+### 3 ter. Renommage d'une source
+
+`vault.on('rename')` → `updateBaseReferences(file, oldPath)` **avant** de mettre à jour le registre. Pour chaque `.base` : références `csv:` qui ne se résolvent plus et dont le chemin correspond à l'ancien (`matchesPath`) → nouveau lien (`linkFor`) ; remplacement textuel ciblé (`replaceReference`) pour ne pas reformater le fichier. Les blocs ```` ```base ```` dans les notes ne sont pas traités.
 
 ### 4. Annuler/rétablir
 
@@ -74,7 +106,11 @@ Bases stocke `{ file, start: copie(fm), end: fm }` et, à l'annulation, n'appliq
 
 ### 5. Bouton de barre d'outils (`toolbar.ts`)
 
-Aucune API. On injecte `div.bases-toolbar-item.csv-bases-toolbar-item` dans `controller.viewHeaderEl .bases-toolbar`, avant `.bases-toolbar-new-item-menu`. Pour suivre le thème, on **copie à l'exécution les classes** du premier bouton voisin (sans `is-active`/`has-active-menu`). Mis à jour à chaque `setQuery`/`runQuery`. Masqué pour les bases sans fichier `.base` (blocs ```` ```base ````). Le changement de source sur une base ouverte passe par `query.unrecognizedData.csv = …; query.save()` (sérialiseur de Bases). Sinon, on passe par `parseYaml`/`stringifyYaml` sur le fichier.
+Aucune API. Bouton **icône seule** (28 px, `flex: 0 0 auto`) : la source et les problèmes sont dans l'info-bulle (`aria-label`). Un libellé écrasait les boutons voisins dans les bases intégrées étroites. On injecte `div.bases-toolbar-item.csv-bases-toolbar-item` dans `controller.viewHeaderEl .bases-toolbar`, avant `.bases-toolbar-new-item-menu`. Pour suivre le thème, on **copie à l'exécution les classes** du premier bouton voisin (sans `is-active`/`has-active-menu`). Mis à jour à chaque `setQuery`/`runQuery`. Le fichier hôte vient de `hostFileOf` : le `.base` (vue ou `![[x.base]]`), sinon, pour un bloc ```` ```base ```` intégré (`query.file` vide), la note `controller.currentFile`. Changement de source :
+- `.base` ouvert : `query.unrecognizedData.csv = …; query.save()` (sérialiseur de Bases) ; sinon `parseYaml`/`stringifyYaml` sur le fichier ;
+- bloc intégré : `setInlineSources` réécrit le bloc par `vault.process` (`scanMarkdown(text, 'base')` + `setCsvKey`, qui ne touche que la clé `csv:`). Le bloc visé est celui dont `csv:` vaut les références actuelles, ou le seul bloc base de la note. On n'utilise pas `query.save()` : pour un bloc, Bases appelle `ctx.replaceCode()`, qui ne fait rien en mode lecture.
+- Les bases intégrées ne sont pas connues du plugin tant qu'elles ne relancent pas leur requête : au chargement et au déchargement, `rerenderEmbeddedBases` déclenche `workspace.trigger('post-processor-change')`, ce qui refait le rendu des blocs (Bases le fait lui-même à son activation).
+- ⚠️ `controller.sourcePath` est un getter : `currentFile.path`, et pour une vue `.base` `currentFile` suit le fichier **actif** (pour `this`). Pour l'hôte, utiliser `query.file` puis `currentFile`.
 
 ## Internes de Bases (Obsidian 1.16.0)
 
@@ -95,9 +131,12 @@ Les noms minifiés **changent à chaque version** : ils servent seulement à ret
 | `wf` | base intégrée `![[x.base]]` | a son propre `controller` |
 | `Jt` | `FileValue` (`file.*`) | `folder` → `file.parent.path`, `ctime/mtime/size` → `file.stat` |
 | `oi` = `TExternalFile` | fichiers hors coffre (préfixe de chemin) | piste possible pour des sources externes, non utilisée |
+| `x3`, `Yre`, `Jre`… | éditeurs de propriétés (`registeredTypeWidgets`) | `render(el, value, ctx)` → composant avec `focus()` ; le texte (`yV`) valide au blur |
+| (méthode de `BasesView`) | `createTransaction(fn)` | `fn(changes)` ; empilé dans `undoStack` si un `start` ≠ `end` ; `controller.view` donne la vue |
 
 Autres faits utiles :
-- `notifyView()` ne fait rien tant que `initialScan` vaut `true`.
+- `notifyView()` ne fait rien tant que `initialScan` vaut `true`. Il vide `controller.errors` en affichant chaque message en notice.
+- Le code d'Obsidian peut se lire **sans plugin sonde** dans `%APPDATA%\obsidian\obsidian-<version>.asar` (archive non compressée : `grep -a -o 'motif.\{0,300\}'`).
 - `inFolder(x)` teste `file.path.startsWith(x + "/")`.
 - `metadataCache.getCache(path)` renvoie `null` pour un chemin inconnu, sans exception.
 - `ObjectValue.fromFrontMatter(app, file, fm)` type les valeurs (liens, tags, dates) comme pour une note.
@@ -126,7 +165,9 @@ Autres faits utiles :
 ## Développement
 
 - `npm install`, puis `npm run dev` (watch). `dev.config.json` (`pluginDir`) ou `CSV_BASES_PLUGIN_DIR` copie le build dans le coffre de test.
-- `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. Seuls `csv.ts` et `markdown.ts` sont testés unitairement ; le reste se teste dans Obsidian.
+- `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
+- ⚠️ vitest 1.x sous Windows : lancé depuis `c:\…` (minuscule, cas du terminal VS Code), il répond « No test suite found ». Lancer depuis `C:\…` (PowerShell : `Set-Location 'C:\Users\melos\Documents\CSV_Bases'`).
+- Test dans Obsidian en ligne de commande : `obsidian vault=test eval code="…"` (CLI officielle). Pour recharger le plugin de façon fiable : `app.plugins.disablePlugin('csv-bases')` puis `enablePlugin`.
 - Rechargement à chaud : le plugin **Developer Toolbox** est installé dans le coffre de test. Ajouter `csv-bases` à `tools.reloader.devPluginIds` dans ses réglages pour recharger le plugin à chaque build.
 - Coffre de test : `C:\Users\melos\Documents\Second Brain Manager\test`. Le plugin est dans `.obsidian/plugins/csv-bases/`, les données de test dans `CSV Bases test/` :
   - `livres.csv` (`;`, virgules décimales, champ entre guillemets avec `;`) et `livres.base` (3 vues, une formule) ;
@@ -139,7 +180,8 @@ Autres faits utiles :
 2. Grouper par `statut` en kanban, déplacer une carte, Ctrl+Z.
 3. Éditer une cellule, effacer une sélection, Ctrl+Z / Ctrl+Shift+Z.
 4. « Nouveau » dans le tableau et dans une colonne kanban.
-5. Clic sur une ligne → formulaire : modifier, ajouter un champ, supprimer.
+5. Clic sur une ligne → formulaire : éditeurs natifs (date, liste, case), suggestions de valeurs, modifier, ajouter un champ, supprimer ; Ctrl+Z dans la vue annule la modification. Vérifier que les autres cellules de la ligne sont inchangées dans le CSV.
+5 bis. Renommer `livres.csv` : la clé `csv:` de `livres.base` suit. Ajouter `csvOptions` (id, types `list`/`text`, un type invalide → notice).
 6. Bouton barre d'outils : changer de source, ajouter une source (fusion), retirer, ouvrir.
 7. `films (bloc).base` avec la note ouverte à côté : vérifier que le bloc se met à jour et que `^films` reste en place.
 8. Une base sans `csv:` ne doit montrer aucune ligne CSV.
@@ -147,11 +189,10 @@ Autres faits utiles :
 
 ## Pistes / TODO
 
-- Mettre à jour la clé `csv:` des `.base` quand une source est renommée ou déplacée (`vault.on('rename')` + parcours des `.base`).
-- Réglage par base : colonne identifiant, types forcés par colonne (date, liste), séparateur de liste.
+- Renommage : traiter aussi les blocs ```` ```base ```` intégrés dans les notes.
+- Bloc ```` ```base ```` dans un callout (`> `) : non repéré par `scanMarkdown`.
+- `csvOptions` vraiment par base (aujourd'hui par source), ce qui demanderait des `VirtualFile` par couple base/source.
 - Limiter l'exposition des colonnes aux menus de Bases (aujourd'hui elles apparaissent aussi dans « Toutes les propriétés »).
-- Ajouter les modifications du formulaire à l'historique Ctrl+Z de la vue (`createTransaction` de `BasesView`).
-- Performances sur de gros CSV (milliers de lignes) : chargement paresseux des CSV non référencés, `vf.stat` partagé.
-- Rendre `Patcher` compatible avec d'autres plugins qui patchent les mêmes méthodes (par exemple avec `monkey-around`).
+- Performances sur de gros CSV (milliers de lignes) : `vf.stat` partagé, construction des lignes à la volée.
 - Sources JSON, sources hors coffre (`TExternalFile`).
 - Tester sur mobile.

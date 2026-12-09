@@ -1,21 +1,25 @@
-import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
-import { CsvOptions, headerNames, readTable, rowKeys } from './csv';
-import { MarkdownScan, newBlockId, scanMarkdown } from './markdown';
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
+import { CsvOptions, Frontmatter, headerNames, readTable, rowKeys } from './csv';
+import { MarkdownScan, blockContent, newBlockId, replaceBlockContent, scanMarkdown } from './markdown';
 import {
 	BasesContext,
 	InternalQueryController,
 	NewItemCallback,
 	VirtualFile,
+	Transaction,
 	controllerOfLeaf,
 	createEntry,
+	rerenderEmbeddedBases,
+	transactionOf,
 	isExtensionRegistered,
 	availablePath,
 	isVirtual,
 	openWithDefaultApp
 } from './internal';
-import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchWrites } from './patches';
+import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchValueSuggestions, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
-import { Source, SourceItem, SourceRegistry } from './sources';
+import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from './links';
 import { ToolbarButtons } from './toolbar';
 import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
 
@@ -24,34 +28,43 @@ export default class CsvBasesPlugin extends Plugin {
 	registry!: SourceRegistry;
 	toolbar!: ToolbarButtons;
 	controllers = new Set<InternalQueryController>();
+	suggestionSource: string | null = null;
 	private patcher = new Patcher();
 	private newItemPatched = false;
 	private requestRefresh = debounce(() => this.refreshControllers(true), 150, true);
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.registry = new SourceRegistry(this.app, () => this.csvOptions(), () => this.requestRefresh());
+		this.registry = new SourceRegistry(
+			this.app,
+			() => this.csvOptions(),
+			() => this.requestRefresh(),
+			() => this.settings.allowNewColumns
+		);
 		this.toolbar = new ToolbarButtons(this);
 
 		patchQueryController(this, this.patcher);
 		patchPropertyTypes(this, this.patcher);
 		patchOpening(this, this.patcher);
 		patchWrites(this, this.patcher);
+		patchValueSuggestions(this, this.patcher);
 
 		this.addSettingTab(new CsvBasesSettingTab(this.app, this));
 		this.registerCommands();
 		this.registerMenus();
 
-		this.app.workspace.onLayoutReady(async () => {
-			await this.registry.loadAll();
+		this.app.workspace.onLayoutReady(() => {
 			this.registerEvent(this.app.vault.on('modify', f => void this.onFileChanged(f)));
 			this.registerEvent(this.app.vault.on('create', f => void this.onFileChanged(f)));
 			this.registerEvent(this.app.vault.on('delete', f => this.onFileRemoved(f.path)));
 			this.registerEvent(this.app.vault.on('rename', (f, old) => {
-				this.onFileRemoved(old);
-				void this.onFileChanged(f);
+				void this.updateBaseReferences(f, old).finally(() => {
+					this.onFileRemoved(old);
+					void this.onFileChanged(f);
+				});
 			}));
 			this.refreshControllers(false);
+			rerenderEmbeddedBases(this.app);
 		});
 	}
 
@@ -70,6 +83,7 @@ export default class CsvBasesPlugin extends Plugin {
 			}
 		}
 		this.controllers.clear();
+		rerenderEmbeddedBases(this.app);
 	}
 
 	async loadSettings(): Promise<void> {
@@ -124,7 +138,8 @@ export default class CsvBasesPlugin extends Plugin {
 		}
 	}
 
-	runCsvQuery(controller: InternalQueryController, ctx: BasesContext, sources: Source[]): void {
+	runCsvQuery(controller: InternalQueryController, ctx: BasesContext, resolved: Resolved): void {
+		const { sources, problems } = resolved;
 		if (!this.newItemPatched && controller.newItemMenu) {
 			this.newItemPatched = true;
 			patchNewItemMenu(this, this.patcher, controller.newItemMenu);
@@ -145,7 +160,61 @@ export default class CsvBasesPlugin extends Plugin {
 				}
 			}
 		}
+		const previous = controller.csvBasesProblems ?? [];
+		for (const p of problems) if (!previous.includes(p)) controller.errors.add('CSV Bases : ' + p);
+		controller.csvBasesProblems = problems;
+		this.toolbar.update(controller);
 		controller.requestNotifyView();
+	}
+
+	private controllerOf(vf: VirtualFile): InternalQueryController | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const candidates = [leaf ? controllerOfLeaf(leaf) : null, ...this.controllers];
+		for (const c of candidates) {
+			if (!c || !c._loaded || !c.results) continue;
+			for (const k of c.results.keys()) if (k.path === vf.path) return c;
+		}
+		return null;
+	}
+
+	transactionFor(vf: VirtualFile): Transaction | null {
+		const c = this.controllerOf(vf);
+		return c ? transactionOf(c) : null;
+	}
+
+	private async updateBaseReferences(file: TAbstractFile, oldPath: string): Promise<void> {
+		if (!(file instanceof TFile) || (file.extension !== 'csv' && file.extension !== 'md')) return;
+		let updated = 0;
+		for (const base of this.app.vault.getFiles()) {
+			if (base.extension !== 'base') continue;
+			const text = await this.app.vault.cachedRead(base);
+			if (!text.includes('csv')) continue;
+			let refs: string[];
+			try {
+				refs = referencesOf((parseYaml(text) as Record<string, unknown> | null)?.csv);
+			} catch {
+				continue;
+			}
+			const replacements: [string, string][] = [];
+			for (const ref of refs) {
+				const { linkpath, subpath, wiki } = splitReference(ref);
+				const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, base.path)
+					?? this.app.vault.getFileByPath(normalizePath(linkpath));
+				if (dest || !matchesPath(normalizePath(linkpath), oldPath)) continue;
+				const next = wiki
+					? this.registry.linkFor(file, subpath, base.path)
+					: file.path + (subpath ? '#' + subpath : '');
+				replacements.push([ref, next]);
+			}
+			if (replacements.length === 0) continue;
+			await this.app.vault.process(base, current => {
+				let out = current;
+				for (const [from, to] of replacements) out = replaceReference(out, from, to);
+				return out;
+			});
+			updated++;
+		}
+		if (updated) this.notice(`source renommée : ${updated} base(s) mise(s) à jour.`);
 	}
 
 	openRow(vf: VirtualFile): Promise<void> {
@@ -156,7 +225,7 @@ export default class CsvBasesPlugin extends Plugin {
 				return Promise.resolve();
 			}
 		}
-		new RowModal(this, vf).open();
+		new RowModal(this, { kind: 'edit', vf, transaction: this.transactionFor(vf) }).open();
 		return Promise.resolve();
 	}
 
@@ -173,8 +242,12 @@ export default class CsvBasesPlugin extends Plugin {
 		).open();
 	}
 
-	async addRow(src: Source, name: string, cb?: NewItemCallback): Promise<void> {
-		const created = await this.registry.addRow(src, name, this.settings.newRowName, cb);
+	openNewRow(src: Source, name: string, cb?: NewItemCallback): void {
+		new RowModal(this, { kind: 'new', source: src, name, initial: this.registry.draftRow(src, cb) }).open();
+	}
+
+	async addRow(src: Source, name: string, fill?: (fm: Frontmatter) => void): Promise<void> {
+		const created = await this.registry.addRow(src, name, this.settings.newRowName, fill);
 		this.notice(`ligne « ${created} » ajoutée.`);
 	}
 
@@ -233,7 +306,10 @@ export default class CsvBasesPlugin extends Plugin {
 	async setSources(base: TFile, links: string[] | null, controller: InternalQueryController | null): Promise<void> {
 		const value = !links || links.length === 0 ? null : links.length === 1 ? links[0] : links;
 		const query = controller?.query;
-		if (query && query.file === base && typeof query.save === 'function') {
+		if (base.extension === 'md') {
+			const previous = controller ? this.registry.references(controller) ?? [] : [];
+			if (!(await this.setInlineSources(base, value, previous))) return;
+		} else if (query && query.file === base && typeof query.save === 'function') {
 			if (value === null) delete query.unrecognizedData.csv;
 			else query.unrecognizedData.csv = value;
 			query.save();
@@ -246,6 +322,38 @@ export default class CsvBasesPlugin extends Plugin {
 			});
 		}
 		this.notice(value === null ? 'source retirée.' : `source : ${Array.isArray(value) ? value.join(', ') : value}`);
+	}
+
+	private async setInlineSources(note: TFile, value: string | string[] | null, previous: string[]): Promise<boolean> {
+		let status = 'none' as 'ok' | 'none' | 'ambiguous';
+		await this.app.vault.process(note, text => {
+			const scan = scanMarkdown(text, 'base');
+			const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+			const refsOf = (i: number) => {
+				try {
+					return referencesOf((parseYaml(blockContent(scan, scan.blocks[i])) as Record<string, unknown> | null)?.csv);
+				} catch {
+					return null;
+				}
+			};
+			let candidates = scan.blocks.map((_, i) => i).filter(i => {
+				const refs = refsOf(i);
+				return refs !== null && same(refs, previous);
+			});
+			if (candidates.length !== 1 && scan.blocks.length === 1) candidates = [0];
+			if (candidates.length !== 1) {
+				status = candidates.length ? 'ambiguous' : 'none';
+				return text;
+			}
+			const block = scan.blocks[candidates[0]];
+			status = 'ok';
+			return replaceBlockContent(scan, block, setCsvKey(blockContent(scan, block), value));
+		});
+		if (status === 'ok') return true;
+		this.notice(status === 'ambiguous'
+			? `plusieurs blocs base de ${note.basename} ont la même source : modifiez la clé csv: à la main.`
+			: `bloc base introuvable dans ${note.basename} (un bloc dans un callout n'est pas pris en charge).`);
+		return false;
 	}
 
 	private async createBaseFromItem(item: SourceItem): Promise<void> {
@@ -336,7 +444,6 @@ export default class CsvBasesPlugin extends Plugin {
 			id: 'reload-sources',
 			name: 'Recharger toutes les sources CSV',
 			callback: async () => {
-				await this.registry.loadAll();
 				await this.registry.reloadAll();
 				this.refreshControllers(false);
 				this.notice(`${this.registry.listSources().length} source(s) rechargée(s).`);

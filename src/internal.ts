@@ -1,4 +1,4 @@
-import { App, BasesEntry, Component, FileView, ObjectValue, QueryController, TFile, TFolder, Vault, WorkspaceLeaf } from 'obsidian';
+import { App, BasesEntry, Component, FileView, Modal, ObjectValue, QueryController, TFile, TFolder, Vault, WorkspaceLeaf } from 'obsidian';
 import type { Frontmatter } from './csv';
 
 export interface BasesQuery {
@@ -33,12 +33,29 @@ export interface InternalQueryController extends Component {
 	newItemMenu?: NewItemMenu;
 	readonly sourcePath: string;
 	_loaded: boolean;
+	currentFile?: TFile | null;
 	csvBasesKey?: string | null;
+	csvBasesProblems?: string[];
+	view?: unknown;
 	setQuery(query: BasesQuery | Error): void;
 	runQuery(ctx: BasesContext): void;
 	addResult(file: TFile, entry: BasesEntry): void;
 	update(): void;
 	requestNotifyView(): void;
+}
+
+export interface TransactionChange {
+	file: TFile;
+	start: Frontmatter;
+	end: Frontmatter;
+}
+
+export type Transaction = (record: (changes: TransactionChange[]) => Promise<void>) => Promise<void>;
+
+export function transactionOf(controller: InternalQueryController): Transaction | null {
+	const view = controller.view as { createTransaction?: Transaction } | null | undefined;
+	if (!view || typeof view.createTransaction !== 'function') return null;
+	return record => view.createTransaction!.call(view, record);
 }
 
 export interface PropertyInfo {
@@ -48,8 +65,50 @@ export interface PropertyInfo {
 
 export interface MetadataTypeManager {
 	properties: Record<string, PropertyInfo>;
+	registeredTypeWidgets?: Record<string, PropertyWidget>;
 	getAllProperties(): Record<string, PropertyInfo>;
 	getPropertyInfo(name: string): PropertyInfo;
+	getAssignedWidget?(name: string): string | null;
+}
+
+export interface PropertyWidgetContext {
+	app: App;
+	key: string;
+	sourcePath: string;
+	hoverSource: string;
+	onChange(value: unknown): void;
+	blur(): void;
+	filterSuggestion?(text: string): boolean;
+}
+
+export interface PropertyWidgetComponent {
+	focus?(mode?: string): void;
+}
+
+export interface PropertyWidget {
+	type: string;
+	icon: string;
+	name(): string;
+	render(el: HTMLElement, value: unknown, ctx: PropertyWidgetContext): PropertyWidgetComponent | void;
+}
+
+export function propertyWidget(app: App, type: string): PropertyWidget | null {
+	const widgets = metadataTypeManager(app).registeredTypeWidgets;
+	const w = widgets && Object.hasOwn(widgets, type) ? widgets[type] : null;
+	return w && typeof w.render === 'function' ? w : null;
+}
+
+export function assignedWidget(app: App, name: string): string | null {
+	const mtm = metadataTypeManager(app);
+	return typeof mtm.getAssignedWidget === 'function' ? mtm.getAssignedWidget(name) ?? null : null;
+}
+
+export interface PropertyValuesSource {
+	getFrontmatterPropertyValuesForKey(key: string): string[];
+}
+
+export function metadataCacheValues(app: App): PropertyValuesSource {
+	return app.metadataCache as unknown as PropertyValuesSource;
 }
 
 export interface RowInfo {
@@ -57,6 +116,7 @@ export interface RowInfo {
 	label: string;
 	index: number;
 	keyed: boolean;
+	keyIndex: number;
 	header: string[];
 	row: Frontmatter;
 }
@@ -111,6 +171,22 @@ export function controllerOfLeaf(leaf: WorkspaceLeaf): InternalQueryController |
 export function isExtensionRegistered(app: App, ext: string): boolean {
 	const registry = (app as unknown as { viewRegistry?: { isExtensionRegistered(e: string): boolean } }).viewRegistry;
 	return !!registry && registry.isExtensionRegistered(ext);
+}
+
+export function disableInitialFocus(modal: Modal): void {
+	(modal as unknown as { hasInitialInputFocus: boolean }).hasInitialInputFocus = false;
+}
+
+export function rerenderEmbeddedBases(app: App): void {
+	(app.workspace as unknown as { trigger(name: string): void }).trigger('post-processor-change');
+}
+
+export function hostFileOf(app: App, controller: InternalQueryController): TFile | null {
+	const base = baseFileOf(app, controller);
+	if (base) return base;
+	const current = controller.currentFile;
+	if (controller.query && !controller.query.file && current instanceof TFile && current.extension === 'md') return current;
+	return null;
 }
 
 export function baseFileOf(app: App, controller: InternalQueryController): TFile | null {

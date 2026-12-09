@@ -12,6 +12,7 @@ export interface CsvBasesSettings {
 	listSeparator: string;
 	newRowName: string;
 	confirmRowDeletion: boolean;
+	allowNewColumns: boolean;
 	rowClickAction: RowClickAction;
 }
 
@@ -23,6 +24,7 @@ export const DEFAULT_SETTINGS: CsvBasesSettings = {
 	listSeparator: ', ',
 	newRowName: 'Sans titre',
 	confirmRowDeletion: true,
+	allowNewColumns: true,
 	rowClickAction: 'modal'
 };
 
@@ -78,6 +80,14 @@ export class CsvBasesSettingTab extends PluginSettingTab {
 			.setDesc('Nécessaire pour grouper, trier ou filtrer sur une colonne qui n\'existe dans aucune note. Effet de bord : ces colonnes apparaissent aussi dans le panneau « Toutes les propriétés ».')
 			.addToggle(t => t.setValue(s.exposeColumnsAsProperties).onChange(async v => {
 				s.exposeColumnsAsProperties = v;
+				await plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName('Créer une colonne pour une propriété inconnue')
+			.setDesc('Quand une vue ou un autre plugin écrit une propriété qui n\'existe pas dans le CSV. Une notice signale chaque colonne ajoutée. Désactivé, ces propriétés sont ignorées. Le formulaire peut toujours ajouter un champ.')
+			.addToggle(t => t.setValue(s.allowNewColumns).onChange(async v => {
+				s.allowNewColumns = v;
 				await plugin.saveSettings();
 			}));
 

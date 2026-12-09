@@ -1,3 +1,4 @@
+import { around } from 'monkey-around';
 import { WorkspaceLeaf } from 'obsidian';
 import {
 	BasesContext,
@@ -6,6 +7,7 @@ import {
 	NewItemCallback,
 	NewItemMenu,
 	isVirtual,
+	metadataCacheValues,
 	metadataTypeManager,
 	queryControllerProto
 } from './internal';
@@ -18,14 +20,8 @@ export class Patcher {
 	private restorers: (() => void)[] = [];
 
 	patch(obj: object, name: string, wrap: (orig: AnyFn) => AnyFn): void {
-		const target = obj as Record<string, unknown>;
-		const own = Object.prototype.hasOwnProperty.call(target, name);
-		const orig = target[name] as AnyFn;
-		target[name] = wrap(orig);
-		this.restorers.push(() => {
-			if (own) target[name] = orig;
-			else delete target[name];
-		});
+		const factories: Record<string, (orig: AnyFn) => AnyFn> = { [name]: wrap };
+		this.restorers.push(around(obj as Record<string, AnyFn>, factories));
 	}
 
 	restoreAll(): void {
@@ -36,8 +32,8 @@ export class Patcher {
 
 export function csvKeyOf(query: BasesQuery | Error | null | undefined): string | null {
 	if (!query || query instanceof Error || !query.unrecognizedData) return null;
-	const raw = query.unrecognizedData.csv;
-	return raw === undefined || raw === null ? null : JSON.stringify(raw);
+	const { csv, csvOptions } = query.unrecognizedData;
+	return csv === undefined || csv === null ? null : JSON.stringify([csv, csvOptions ?? null]);
 }
 
 export function patchQueryController(plugin: CsvBasesPlugin, patcher: Patcher): void {
@@ -54,13 +50,13 @@ export function patchQueryController(plugin: CsvBasesPlugin, patcher: Patcher): 
 	patcher.patch(queryControllerProto, 'runQuery', orig => function (this: InternalQueryController, ctx: BasesContext) {
 		plugin.controllers.add(this);
 		plugin.toolbar.update(this);
-		const sources = plugin.registry.sourcesFor(this);
-		if (!sources) {
+		const resolved = plugin.registry.sourcesFor(this);
+		if (!resolved) {
 			for (const k of [...this.results.keys()]) if (isVirtual(k)) this.results.delete(k);
 			return orig.apply(this, [ctx]);
 		}
 		try {
-			plugin.runCsvQuery(this, ctx, sources);
+			plugin.runCsvQuery(this, ctx, resolved);
 		} catch (e) {
 			console.error('[csv-bases]', e);
 		}
@@ -94,6 +90,13 @@ export function patchOpening(plugin: CsvBasesPlugin, patcher: Patcher): void {
 		return orig.apply(this, [linktext, ...rest]);
 	};
 	patcher.patch(plugin.app.workspace, 'openLinkText', guardLink);
+	patcher.patch(plugin.app.workspace, 'trigger', orig => function (this: unknown, name: unknown, ...data: unknown[]) {
+		if (name === 'hover-link') {
+			const info = data[0] as { linktext?: unknown } | undefined;
+			if (info && plugin.registry.resolveVirtual(info.linktext)) return;
+		}
+		return orig.apply(this, [name, ...data]);
+	});
 	patcher.patch(WorkspaceLeaf.prototype, 'openLinkText', guardLink);
 	patcher.patch(WorkspaceLeaf.prototype, 'openFile', orig => function (this: WorkspaceLeaf, file: unknown, ...rest: unknown[]) {
 		if (isVirtual(file)) return plugin.openRow(file);
@@ -122,12 +125,24 @@ export function patchWrites(plugin: CsvBasesPlugin, patcher: Patcher): void {
 export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu: NewItemMenu): void {
 	patcher.patch(Object.getPrototypeOf(menu), 'open', orig => async function (this: NewItemMenu, name?: unknown, cb?: NewItemCallback) {
 		const controller = this.queryController;
-		const sources = controller ? plugin.registry.sourcesFor(controller) : null;
+		const sources = controller ? plugin.registry.sourcesFor(controller)?.sources : null;
 		if (!sources) return orig.apply(this, [name, cb]);
 		if (sources.length === 0) {
 			plugin.notice('source CSV introuvable.');
 			return;
 		}
-		await plugin.addRow(sources[0], typeof name === 'string' ? name : '', cb);
+		plugin.openNewRow(sources[0], typeof name === 'string' ? name : '', cb);
+	});
+}
+
+export function patchValueSuggestions(plugin: CsvBasesPlugin, patcher: Patcher): void {
+	patcher.patch(metadataCacheValues(plugin.app), 'getFrontmatterPropertyValuesForKey', orig => function (this: unknown, key: string) {
+		const values = orig.apply(this, [key]) as string[];
+		const source = plugin.suggestionSource;
+		if (!source) return values;
+		const extra = plugin.registry.columnValues(source, key);
+		if (extra.length === 0) return values;
+		const seen = new Set(values);
+		return [...values, ...extra.filter(v => !seen.has(v))];
 	});
 }

@@ -17,7 +17,7 @@ interface OpenFence {
 	block: CsvBlock & { lang: string };
 }
 
-export function scanMarkdown(text: string): MarkdownScan {
+export function scanMarkdown(text: string, lang = 'csv'): MarkdownScan {
 	const eol = text.includes('\r\n') ? '\r\n' : '\n';
 	const lines = text.split(/\r?\n/);
 	const blocks: (CsvBlock & { lang: string })[] = [];
@@ -48,7 +48,7 @@ export function scanMarkdown(text: string): MarkdownScan {
 		}
 	}
 	const csvBlocks: CsvBlock[] = blocks
-		.filter(b => b.lang === 'csv' && b.end > b.start)
+		.filter(b => b.lang === lang && b.end > b.start)
 		.map(({ start, end, headings }) => {
 			const m = (lines[end + 1] ?? '').match(/^\^([A-Za-z0-9-]+)\s*$/);
 			return { start, end, headings, id: m ? m[1] : null };

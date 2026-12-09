@@ -1,27 +1,53 @@
 # Changelog
 
-## 0.7.0 — 2026-12-09
+## 0.1.0 — 2026-12-09
+
+Première version publiée. Un fichier `.csv` du coffre, ou un bloc ```` ```csv ```` d'une note, devient la source de données d'une base (plugin core Bases), en lecture et en écriture, dans toutes les vues.
+
+⚠️ Le plugin s'appuie sur des API internes de Bases : testé avec Obsidian 1.16, il peut casser à une mise à jour d'Obsidian.
+
+### Sources
+- Clé `csv:` dans un `.base` ou dans un bloc ```` ```base ```` : fichier CSV, bloc d'une note (`[[note]]`, `[[note#Titre]]`, `[[note#^id]]`) ou plusieurs sources fusionnées.
+- Bouton « Source CSV » (icône) dans la barre d'outils, y compris sur les bases intégrées dans une note : choisir, ajouter, retirer, ouvrir une source. Source introuvable signalée par une notice et une icône d'alerte.
+- `csvOptions` dans la base : colonne identifiant, séparateur de liste, types forcés par colonne (`text`, `number`, `checkbox`, `date`, `datetime`, `list`).
+- Renommer ou déplacer une source met à jour la clé `csv:` des fichiers `.base`.
+- Sources chargées à la demande ; délimiteur détecté (`,`, `;`, tabulation), virgule décimale, dates `AAAA-MM-JJ`.
+
+### Édition
+- Édition de cellule, kanban, annuler/rétablir, suppression d'une ligne, nouvelle colonne (avec notice, désactivable).
+- Formulaire d'une ligne au clic : éditeurs natifs du panneau Propriétés (date, liste, case à cocher, nombre, liens), suggestion des valeurs de la colonne, modifications annulables avec Ctrl+Z.
+- « Nouveau » ouvre le formulaire vide ; la ligne n'est créée qu'à l'enregistrement.
+- Écriture fidèle : seules les cellules modifiées sont réécrites (`007`, `1.50`, `TRUE` restent tels quels). Sans identifiant unique, l'écriture est refusée si la ligne a changé dans le fichier.
+
+### Divers
+- Pas d'aperçu au survol sur les lignes CSV.
+- Réglages : bouton, action au clic, confirmation de suppression, nom des nouvelles lignes, colonnes proposées comme propriétés, détection des types, séparateurs.
+- Patchs posés avec `monkey-around`, compatibles avec les autres plugins qui modifient les mêmes méthodes.
+
+## Historique du prototype (versions internes, non publiées)
+
+### Prototype 0.7 — 2026-12-09
 - Projet TypeScript modulaire (esbuild, tests vitest, vérification de types).
 - Bouton « Source CSV » dans la barre d'outils des bases : ouvrir, changer, ajouter ou retirer une source.
 - Écran de réglages : bouton, action au clic, confirmation de suppression, nom des nouvelles lignes, colonnes comme propriétés, détection des types, séparateurs décimal et de liste, liste des sources chargées.
 - Commandes « Ajouter une source CSV à cette base » et « Recharger toutes les sources CSV ».
 - Changement de source sur une base ouverte via le sérialiseur de Bases (le fichier n'est plus reformaté par YAML).
 
-## 0.6.0
+### Prototype 0.6
 - Blocs ```` ```csv ```` dans les notes comme source (`[[note]]`, `[[note#Titre]]`, `[[note#^id]]`).
 - Clic droit dans un bloc CSV → créer une base. Sélecteur de source qui liste fichiers et blocs.
 
-## 0.5.0
+### Prototype 0.5
 - Formulaire d'édition d'une ligne (modale), ajout de champ, suppression.
 
-## 0.4.0
+### Prototype 0.4
 - Écriture : édition de cellule, kanban, annuler/rétablir, « Nouveau », suppression, nouvelle colonne.
 
-## 0.3.0
+### Prototype 0.3
 - Choix de la source depuis l'interface (clic droit, palette), création d'une base depuis un CSV.
 
-## 0.2.0
+### Prototype 0.2
 - Clé `csv:` dans le fichier `.base` ; colonnes proposées dans les menus de groupage, de tri et de filtre.
 
-## 0.1.0
+### Prototype 0.1
 - Prototype en lecture seule : lignes CSV injectées comme entrées virtuelles.
