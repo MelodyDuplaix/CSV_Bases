@@ -9,8 +9,6 @@ Each CSV row becomes an entry of the base, so it shows up in **every view**: tab
 
 > ⚠️ The plugin relies on internal Bases APIs (monkey-patching). It may break when Obsidian is updated. Tested on Obsidian 1.16.
 
-The interface follows Obsidian's language: French when Obsidian is set to French, English otherwise.
-
 ## Features
 
 - **CSV source**: a `.csv` file in the vault, a ```` ```csv ```` block in a note, or several sources merged together.
