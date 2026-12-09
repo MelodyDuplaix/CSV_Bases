@@ -34,6 +34,7 @@ export interface InternalQueryController extends Component {
 	readonly sourcePath: string;
 	_loaded: boolean;
 	csvBasesKey?: string | null;
+	csvBasesProblems?: string[];
 	setQuery(query: BasesQuery | Error): void;
 	runQuery(ctx: BasesContext): void;
 	addResult(file: TFile, entry: BasesEntry): void;
@@ -57,6 +58,7 @@ export interface RowInfo {
 	label: string;
 	index: number;
 	keyed: boolean;
+	keyIndex: number;
 	header: string[];
 	row: Frontmatter;
 }

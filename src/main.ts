@@ -15,7 +15,7 @@ import {
 } from './internal';
 import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
-import { Source, SourceItem, SourceRegistry } from './sources';
+import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
 import { ToolbarButtons } from './toolbar';
 import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
 
@@ -30,7 +30,12 @@ export default class CsvBasesPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.registry = new SourceRegistry(this.app, () => this.csvOptions(), () => this.requestRefresh());
+		this.registry = new SourceRegistry(
+			this.app,
+			() => this.csvOptions(),
+			() => this.requestRefresh(),
+			() => this.settings.allowNewColumns
+		);
 		this.toolbar = new ToolbarButtons(this);
 
 		patchQueryController(this, this.patcher);
@@ -42,8 +47,7 @@ export default class CsvBasesPlugin extends Plugin {
 		this.registerCommands();
 		this.registerMenus();
 
-		this.app.workspace.onLayoutReady(async () => {
-			await this.registry.loadAll();
+		this.app.workspace.onLayoutReady(() => {
 			this.registerEvent(this.app.vault.on('modify', f => void this.onFileChanged(f)));
 			this.registerEvent(this.app.vault.on('create', f => void this.onFileChanged(f)));
 			this.registerEvent(this.app.vault.on('delete', f => this.onFileRemoved(f.path)));
@@ -124,7 +128,8 @@ export default class CsvBasesPlugin extends Plugin {
 		}
 	}
 
-	runCsvQuery(controller: InternalQueryController, ctx: BasesContext, sources: Source[]): void {
+	runCsvQuery(controller: InternalQueryController, ctx: BasesContext, resolved: Resolved): void {
+		const { sources, problems } = resolved;
 		if (!this.newItemPatched && controller.newItemMenu) {
 			this.newItemPatched = true;
 			patchNewItemMenu(this, this.patcher, controller.newItemMenu);
@@ -145,6 +150,10 @@ export default class CsvBasesPlugin extends Plugin {
 				}
 			}
 		}
+		const previous = controller.csvBasesProblems ?? [];
+		for (const p of problems) if (!previous.includes(p)) controller.errors.add('CSV Bases : ' + p);
+		controller.csvBasesProblems = problems;
+		this.toolbar.update(controller);
 		controller.requestNotifyView();
 	}
 
@@ -336,7 +345,6 @@ export default class CsvBasesPlugin extends Plugin {
 			id: 'reload-sources',
 			name: 'Recharger toutes les sources CSV',
 			callback: async () => {
-				await this.registry.loadAll();
 				await this.registry.reloadAll();
 				this.refreshControllers(false);
 				this.notice(`${this.registry.listSources().length} source(s) rechargée(s).`);

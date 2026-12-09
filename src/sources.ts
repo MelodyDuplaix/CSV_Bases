@@ -3,14 +3,19 @@ import {
 	CsvOptions,
 	CsvTable,
 	Frontmatter,
+	applyRowChanges,
 	frontmatterToRow,
 	headerNames,
+	isListWidget,
 	readTable,
 	rowKeys,
 	rowToFrontmatter,
+	sameRow,
 	sanitize,
-	typed,
+	splitList,
+	typeOf,
 	widgetFor,
+	widgetOfType,
 	writeTable
 } from './csv';
 import {
@@ -30,6 +35,8 @@ import {
 	createVirtualFile,
 	createVirtualFolder
 } from './internal';
+import { referencesOf, splitReference } from './links';
+import { NO_OPTIONS, ParsedOptions, SourceOptions, optionsKey, parseSourceOptions } from './options';
 
 export type SourceKind = 'file' | 'block';
 
@@ -46,7 +53,10 @@ export interface Source extends SourceMeta {
 	columns: PropertyInfo[];
 	delimiter: string;
 	keyed: boolean;
+	keyIndex: number;
 	files: VirtualFile[];
+	options: SourceOptions;
+	optionsFrom: string | null;
 }
 
 export interface SourceItem {
@@ -58,9 +68,19 @@ export interface SourceItem {
 	selector?: string;
 }
 
+export interface Resolved {
+	sources: Source[];
+	problems: string[];
+}
+
 interface Extracted {
 	csv: string;
 	replace(csv: string): string;
+}
+
+interface Request {
+	options: SourceOptions;
+	from: string | null;
 }
 
 export class SourceRegistry {
@@ -69,13 +89,16 @@ export class SourceRegistry {
 	private watched = new Map<string, Set<string>>();
 	private missing = new Set<string>();
 	private pending = new Set<string>();
+	private requests = new Map<string, Request>();
+	private conflicts = new Set<string>();
 	private fmCache = new Map<string, { cells: string; fm: string }>();
 	columns: Record<string, PropertyInfo> = {};
 
 	constructor(
 		private app: App,
 		private options: () => CsvOptions,
-		private onChanged: () => void
+		private onChanged: () => void,
+		private allowNewColumns: () => boolean
 	) {}
 
 	clear(): void {
@@ -84,6 +107,8 @@ export class SourceRegistry {
 		this.watched.clear();
 		this.missing.clear();
 		this.pending.clear();
+		this.requests.clear();
+		this.conflicts.clear();
 		this.fmCache.clear();
 		this.columns = {};
 	}
@@ -102,18 +127,32 @@ export class SourceRegistry {
 		return this.byPath.get(p) ?? this.byPath.get(p + '.md') ?? null;
 	}
 
-	async loadAll(): Promise<void> {
-		for (const f of this.app.vault.getFiles()) {
-			if (f.extension === 'csv') await this.loadCsv(f);
+	csvOptionsOf(src: { options: SourceOptions }): CsvOptions {
+		const global = this.options();
+		return {
+			...global,
+			listSeparator: src.options.listSeparator ?? global.listSeparator,
+			types: src.options.types
+		};
+	}
+
+	async reloadAll(): Promise<void> {
+		this.missing.clear();
+		for (const [id, req] of [...this.requests]) {
+			const target = this.targetOf(id);
+			if (target) await this.load(target.file, target.selector, req.options, req.from);
+			else this.requests.delete(id);
 		}
 		this.rebuildColumns();
 	}
 
-	async reloadAll(): Promise<void> {
-		const blocks = [...this.sources.values()].filter(s => s.kind === 'block');
-		for (const src of [...this.sources.values()]) if (src.kind === 'file') await this.loadCsv(src.file);
-		for (const src of blocks) await this.loadBlock(src.file, src.selector);
-		this.rebuildColumns();
+	private targetOf(id: string): { file: TFile; selector: string } | null {
+		const direct = this.app.vault.getFileByPath(id);
+		if (direct) return { file: direct, selector: '' };
+		const i = id.indexOf('.md#');
+		if (i < 0) return null;
+		const file = this.app.vault.getFileByPath(id.slice(0, i + 3));
+		return file ? { file, selector: id.slice(i + 4) } : null;
 	}
 
 	private dropSource(id: string): void {
@@ -135,82 +174,127 @@ export class SourceRegistry {
 		this.columns = cols;
 	}
 
-	private buildSource(meta: SourceMeta, csvText: string): Source | null {
+	columnValues(sourceId: string, key: string): string[] {
+		const src = this.sources.get(sourceId);
+		if (!src) return [];
+		const col = src.columns.find(c => c.name.toLowerCase() === key.toLowerCase());
+		if (!col) return [];
+		const list = isListWidget(col.widget);
+		const sep = this.csvOptionsOf(src).listSeparator;
+		const out = new Set<string>();
+		for (const vf of src.files) {
+			const v = vf.csvBases.row[col.name];
+			if (v === null || v === undefined || v === '') continue;
+			if (list) for (const item of splitList(v, sep)) out.add(item);
+			else out.add(String(v));
+		}
+		return [...out].sort((a, b) => a.localeCompare(b));
+	}
+
+	private buildSource(meta: SourceMeta, csvText: string, options: SourceOptions, from: string | null): Source | null {
 		this.dropSource(meta.id);
 		const t = readTable(csvText);
 		if (t.rows.length === 0) return null;
-		const opts = this.options();
+		const opts = this.csvOptionsOf({ options });
 		const header = headerNames(t.rows[0]);
 		const body = t.rows.slice(1);
-		const { keys, keyed } = rowKeys(body);
+		let keyIndex = 0;
+		if (options.id) {
+			const i = header.findIndex(h => h.toLowerCase() === options.id!.toLowerCase());
+			if (i >= 0) keyIndex = i;
+			else console.warn(`[csv-bases] ${meta.id} : colonne identifiant « ${options.id} » introuvable`);
+		}
+		const { keys, keyed } = rowKeys(body, keyIndex);
 		const root = meta.kind === 'file'
 			? meta.file.path
 			: `${meta.file.path}/${sanitize(meta.selector.replace(/^\^/, '')) || 'csv'}`;
 		const folder = createVirtualFolder(this.app.vault, root);
 		const files = body.map((cells, index) => {
 			const key = keyed ? keys[index] : `ligne-${index + 1}`;
-			const row: Frontmatter = {};
-			header.forEach((h, j) => {
-				row[h] = typed(cells[j] ?? '', opts);
-			});
 			return createVirtualFile(this.app.vault, `${root}/${key}.md`, folder, meta.file, {
 				source: meta.id,
 				label: meta.label,
 				index,
 				keyed,
+				keyIndex,
 				header,
-				row
+				row: rowToFrontmatter(header, cells, opts)
 			});
 		});
-		const columns = header.map(h => ({ name: h, widget: widgetFor(files.map(vf => vf.csvBases.row[h])) }));
-		const src: Source = { ...meta, header, columns, delimiter: t.delimiter, keyed, files };
+		const columns = header.map(h => {
+			const forced = typeOf(opts, h);
+			return { name: h, widget: forced ? widgetOfType(forced) : widgetFor(files.map(vf => vf.csvBases.row[h])) };
+		});
+		const src: Source = { ...meta, header, columns, delimiter: t.delimiter, keyed, keyIndex, files, options, optionsFrom: from };
 		this.sources.set(meta.id, src);
 		for (const vf of files) this.byPath.set(vf.path, vf);
 		return src;
 	}
 
-	async loadCsv(file: TFile): Promise<Source | null> {
-		const text = await this.app.vault.cachedRead(file);
-		return this.buildSource({ id: file.path, kind: 'file', file, selector: '', label: file.path }, text);
-	}
-
-	async loadBlock(file: TFile, selector: string): Promise<Source | null> {
-		const id = `${file.path}#${selector}`;
-		if (!this.watched.has(file.path)) this.watched.set(file.path, new Set());
-		this.watched.get(file.path)!.add(id);
-		const meta: SourceMeta = {
-			id,
+	private metaOf(file: TFile, selector: string): SourceMeta {
+		if (file.extension === 'csv') return { id: file.path, kind: 'file', file, selector: '', label: file.path };
+		return {
+			id: `${file.path}#${selector}`,
 			kind: 'block',
 			file,
 			selector,
 			label: selector ? `${file.path} › ${selector}` : `${file.path} › bloc CSV`
 		};
+	}
+
+	async load(file: TFile, selector: string, options: SourceOptions = NO_OPTIONS, from: string | null = null): Promise<Source | null> {
+		const meta = this.metaOf(file, selector);
+		this.requests.set(meta.id, { options, from });
+		if (meta.kind === 'block') {
+			if (!this.watched.has(file.path)) this.watched.set(file.path, new Set());
+			this.watched.get(file.path)!.add(meta.id);
+		}
 		const ex = this.extract(meta, await this.app.vault.cachedRead(file));
-		if (!ex) {
-			this.dropSource(id);
-			this.missing.add(id);
+		const src = ex ? this.buildSource(meta, ex.csv, options, from) : null;
+		if (!src) {
+			this.dropSource(meta.id);
+			this.missing.add(meta.id);
 			return null;
 		}
-		this.missing.delete(id);
-		return this.buildSource(meta, ex.csv);
+		this.missing.delete(meta.id);
+		return src;
 	}
 
 	async onFileChanged(file: TFile): Promise<boolean> {
 		if (file.extension === 'csv') {
-			await this.loadCsv(file);
+			if (this.missing.delete(file.path)) return true;
+			const req = this.requests.get(file.path);
+			if (!req) return false;
+			await this.load(file, '', req.options, req.from);
 		} else if (file.extension === 'md' && this.watched.has(file.path)) {
 			for (const id of this.watched.get(file.path)!) {
-				await this.loadBlock(file, id.slice(file.path.length + 1));
+				const req = this.requests.get(id);
+				await this.load(file, id.slice(file.path.length + 1), req?.options, req?.from ?? null);
 			}
 		} else return false;
 		this.rebuildColumns();
 		return true;
 	}
 
-	onFileRemoved(path: string): boolean {
+	private releaseOptions(basePath: string): boolean {
 		let changed = false;
-		if (this.sources.has(path)) {
+		for (const [id, req] of [...this.requests]) {
+			if (req.from !== basePath) continue;
+			this.requests.set(id, { options: NO_OPTIONS, from: null });
+			const target = this.targetOf(id);
+			if (target) this.request(id, () => this.load(target.file, target.selector));
+			changed = true;
+		}
+		return changed;
+	}
+
+	onFileRemoved(path: string): boolean {
+		if (path.endsWith('.base')) return this.releaseOptions(path);
+		let changed = false;
+		if (this.sources.has(path) || this.missing.has(path) || this.requests.has(path)) {
 			this.dropSource(path);
+			this.missing.delete(path);
+			this.requests.delete(path);
 			changed = true;
 		}
 		const ids = this.watched.get(path);
@@ -218,6 +302,7 @@ export class SourceRegistry {
 			for (const id of ids) {
 				this.dropSource(id);
 				this.missing.delete(id);
+				this.requests.delete(id);
 			}
 			this.watched.delete(path);
 			changed = true;
@@ -227,17 +312,7 @@ export class SourceRegistry {
 	}
 
 	parseReference(text: string, from: string): { file: TFile; subpath: string } | null {
-		const link = text.match(/^\[\[([^\]|#]+)(#[^\]|]*)?(?:\|[^\]]*)?\]\]$/);
-		let linkpath: string;
-		let subpath = '';
-		if (link) {
-			linkpath = link[1].trim();
-			subpath = (link[2] ?? '').slice(1).trim();
-		} else {
-			const i = text.indexOf('#');
-			linkpath = (i < 0 ? text : text.slice(0, i)).trim();
-			subpath = i < 0 ? '' : text.slice(i + 1).trim();
-		}
+		const { linkpath, subpath } = splitReference(text);
 		const file = this.app.metadataCache.getFirstLinkpathDest(linkpath, from)
 			?? this.app.vault.getFileByPath(normalizePath(linkpath));
 		return file ? { file, subpath } : null;
@@ -248,39 +323,69 @@ export class SourceRegistry {
 		if (!query || !query.unrecognizedData) return null;
 		const raw = query.unrecognizedData.csv;
 		if (raw === undefined || raw === null) return null;
-		const list = Array.isArray(raw) ? raw : [raw];
-		return list.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map(x => x.trim());
+		return referencesOf(raw);
 	}
 
-	sourcesFor(controller: InternalQueryController): Source[] | null {
+	baseOptions(controller: InternalQueryController): ParsedOptions {
+		return parseSourceOptions(controller.query?.unrecognizedData?.csvOptions);
+	}
+
+	private request(id: string, loader: () => Promise<unknown>): void {
+		if (this.pending.has(id)) return;
+		this.pending.add(id);
+		loader()
+			.catch(e => console.error('[csv-bases]', e))
+			.finally(() => {
+				this.pending.delete(id);
+				this.rebuildColumns();
+				this.onChanged();
+			});
+	}
+
+	sourcesFor(controller: InternalQueryController): Resolved | null {
 		const refs = this.references(controller);
 		if (!refs) return null;
 		const from = controller.sourcePath || '';
-		const out: Source[] = [];
+		const owner = controller.query?.file?.path ?? from;
+		const base = this.baseOptions(controller);
+		const options = base.declared ? base.options : NO_OPTIONS;
+		const claim = base.declared ? owner : null;
+		const sources: Source[] = [];
+		const problems = base.warnings.map(w => `${owner} : ${w}`);
 		for (const ref of refs) {
 			const parsed = this.parseReference(ref, from);
-			if (!parsed) continue;
+			if (!parsed || (parsed.file.extension !== 'csv' && parsed.file.extension !== 'md')) {
+				problems.push(`source introuvable : ${ref}`);
+				continue;
+			}
 			const { file, subpath } = parsed;
-			if (file.extension === 'csv') {
-				const src = this.sources.get(file.path);
-				if (src) out.push(src);
-			} else if (file.extension === 'md') {
-				const id = `${file.path}#${subpath}`;
-				const src = this.sources.get(id);
-				if (src) out.push(src);
-				else if (!this.missing.has(id) && !this.pending.has(id)) {
-					this.pending.add(id);
-					this.loadBlock(file, subpath)
-						.catch(e => console.error('[csv-bases]', e))
-						.finally(() => {
-							this.pending.delete(id);
-							this.rebuildColumns();
-							this.onChanged();
-						});
-				}
+			const id = file.extension === 'csv' ? file.path : `${file.path}#${subpath}`;
+			const src = this.sources.get(id);
+			if (src) {
+				sources.push(src);
+				if (this.wantsReload(src, base, owner)) this.request(id, () => this.load(file, subpath, options, claim));
+			} else if (this.missing.has(id)) {
+				problems.push(file.extension === 'csv' ? `CSV vide ou sans en-tête : ${ref}` : `bloc CSV introuvable : ${ref}`);
+			} else {
+				this.request(id, () => this.load(file, subpath, options, claim));
 			}
 		}
-		return out;
+		return { sources, problems };
+	}
+
+	private wantsReload(src: Source, base: ParsedOptions, owner: string): boolean {
+		const current = optionsKey(src.options);
+		if (!base.declared) return src.optionsFrom === owner;
+		if (current === base.key) return false;
+		if (src.optionsFrom && src.optionsFrom !== owner) {
+			const conflict = `${src.id}|${owner}`;
+			if (!this.conflicts.has(conflict)) {
+				this.conflicts.add(conflict);
+				new Notice(`CSV Bases : ${src.label} utilise déjà les csvOptions de ${src.optionsFrom}. Celles de ${owner} sont ignorées.`);
+			}
+			return false;
+		}
+		return true;
 	}
 
 	private extract(src: SourceMeta, text: string): Extracted | null {
@@ -327,54 +432,77 @@ export class SourceRegistry {
 		return src;
 	}
 
-	private locateRow(t: CsvTable, vf: VirtualFile): number {
-		const i = vf.csvBases.index + 1;
-		if (!vf.csvBases.keyed) return i < t.rows.length ? i : -1;
-		if (t.rows[i] && sanitize(t.rows[i][0] ?? '') === vf.basename) return i;
-		return t.rows.findIndex((r, j) => j > 0 && sanitize(r[0] ?? '') === vf.basename);
+	private locateRow(t: CsvTable, vf: VirtualFile, opts: CsvOptions): number {
+		const info = vf.csvBases;
+		const i = info.index + 1;
+		if (info.keyed) {
+			const k = info.keyIndex;
+			if (t.rows[i] && sanitize(t.rows[i][k] ?? '') === vf.basename) return i;
+			const found = t.rows.findIndex((r, j) => j > 0 && sanitize(r[k] ?? '') === vf.basename);
+			if (found < 0) throw new Error(`ligne introuvable (${vf.basename})`);
+			return found;
+		}
+		if (i >= t.rows.length) throw new Error(`ligne introuvable (${vf.basename})`);
+		const current = rowToFrontmatter(headerNames(t.rows[0]), t.rows[i], opts);
+		if (!sameRow(current, info.row, info.header)) {
+			throw new Error(`${vf.basename} a changé dans le fichier depuis son chargement : rien n'a été écrit. Réessayez après le rechargement.`);
+		}
+		return i;
 	}
 
-	async writeRow(vf: VirtualFile, fn: (fm: Frontmatter) => void): Promise<void> {
+	private reportColumns(src: Source, added: string[], ignored: string[]): void {
+		if (added.length) new Notice(`CSV Bases : colonne(s) ajoutée(s) à ${src.label} : ${added.join(', ')}`);
+		if (ignored.length) new Notice(`CSV Bases : propriété(s) ignorée(s), absentes de ${src.label} : ${ignored.join(', ')}`);
+	}
+
+	async writeRow(vf: VirtualFile, fn: (fm: Frontmatter) => void, allowNew = this.allowNewColumns()): Promise<void> {
 		const src = this.sourceOf(vf);
-		const opts = this.options();
+		const opts = this.csvOptionsOf(src);
 		const cacheKey = `${src.id}|${vf.csvBases.keyed ? vf.basename : vf.csvBases.index}`;
+		let added: string[] = [];
+		let ignored: string[] = [];
 		await this.edit(src, t => {
-			const idx = this.locateRow(t, vf);
-			if (idx < 1) throw new Error(`ligne introuvable (${vf.basename})`);
+			const idx = this.locateRow(t, vf, opts);
+			const header = headerNames(t.rows[0]);
 			const cached = this.fmCache.get(cacheKey);
 			const cells = JSON.stringify(t.rows[idx]);
 			const fm: Frontmatter = cached && cached.cells === cells
 				? JSON.parse(cached.fm)
-				: rowToFrontmatter(headerNames(t.rows[0]), t.rows[idx], opts);
+				: rowToFrontmatter(header, t.rows[idx], opts);
+			const before = JSON.parse(JSON.stringify(fm)) as Frontmatter;
 			fn(fm);
-			t.rows[idx] = frontmatterToRow(t, fm, opts);
+			({ added, ignored } = applyRowChanges(t, idx, before, fm, opts, allowNew));
 			this.fmCache.set(cacheKey, { cells: JSON.stringify(t.rows[idx]), fm: JSON.stringify(fm) });
+			const newHeader = headerNames(t.rows[0]);
+			vf.csvBases.header = newHeader;
+			vf.csvBases.row = rowToFrontmatter(newHeader, t.rows[idx], opts);
 		});
+		this.reportColumns(src, added, ignored);
 	}
 
 	async deleteRow(vf: VirtualFile): Promise<void> {
 		const src = this.sourceOf(vf);
+		const opts = this.csvOptionsOf(src);
 		await this.edit(src, t => {
-			const idx = this.locateRow(t, vf);
-			if (idx < 1) throw new Error(`ligne introuvable (${vf.basename})`);
-			t.rows.splice(idx, 1);
+			t.rows.splice(this.locateRow(t, vf, opts), 1);
 		});
 	}
 
 	async addRow(src: Source, name: string, defaultName: string, cb?: NewItemCallback): Promise<string> {
-		const opts = this.options();
+		const opts = this.csvOptionsOf(src);
 		let created = '';
 		await this.edit(src, t => {
 			const header = headerNames(t.rows[0]);
 			const keyed = src.files.length === 0 || src.keyed;
+			const k = src.keyIndex;
 			const fm: Frontmatter = {};
 			if (keyed) {
-				const existing = new Set(t.rows.slice(1).map(r => sanitize(r[0] ?? '')));
+				const existing = new Set(t.rows.slice(1).map(r => sanitize(r[k] ?? '')));
 				const base = sanitize(name) || defaultName;
 				let key = base;
 				let n = 2;
 				while (existing.has(key)) key = `${base} ${n++}`;
-				fm[header[0]] = key;
+				fm[header[k]] = key;
 				created = key;
 			} else {
 				created = `ligne-${t.rows.length}`;
@@ -385,7 +513,7 @@ export class SourceRegistry {
 					`${src.file.path}/${created}.md`,
 					createVirtualFolder(this.app.vault, src.file.path),
 					src.file,
-					{ source: src.id, label: src.label, index: t.rows.length - 1, keyed, header, row: fm }
+					{ source: src.id, label: src.label, index: t.rows.length - 1, keyed, keyIndex: k, header, row: fm }
 				);
 				cb(fm, placeholder);
 			}
@@ -441,7 +569,7 @@ export class SourceRegistry {
 	}
 
 	async sourceForItem(item: SourceItem, selector: string): Promise<Source | null> {
-		if (item.kind === 'file') return this.sources.get(item.file.path) ?? this.loadCsv(item.file);
-		return this.loadBlock(item.file, selector);
+		const id = item.kind === 'file' ? item.file.path : `${item.file.path}#${selector}`;
+		return this.sources.get(id) ?? this.load(item.file, selector);
 	}
 }

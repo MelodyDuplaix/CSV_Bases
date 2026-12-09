@@ -18,3 +18,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+.csv-bases-toolbar-button.csv-bases-has-problem {
+	color: var(--text-warning);
+}

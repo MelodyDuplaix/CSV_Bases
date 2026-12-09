@@ -31,8 +31,8 @@ export class Patcher {
 
 export function csvKeyOf(query: BasesQuery | Error | null | undefined): string | null {
 	if (!query || query instanceof Error || !query.unrecognizedData) return null;
-	const raw = query.unrecognizedData.csv;
-	return raw === undefined || raw === null ? null : JSON.stringify(raw);
+	const { csv, csvOptions } = query.unrecognizedData;
+	return csv === undefined || csv === null ? null : JSON.stringify([csv, csvOptions ?? null]);
 }
 
 export function patchQueryController(plugin: CsvBasesPlugin, patcher: Patcher): void {
@@ -49,13 +49,13 @@ export function patchQueryController(plugin: CsvBasesPlugin, patcher: Patcher): 
 	patcher.patch(queryControllerProto, 'runQuery', orig => function (this: InternalQueryController, ctx: BasesContext) {
 		plugin.controllers.add(this);
 		plugin.toolbar.update(this);
-		const sources = plugin.registry.sourcesFor(this);
-		if (!sources) {
+		const resolved = plugin.registry.sourcesFor(this);
+		if (!resolved) {
 			for (const k of [...this.results.keys()]) if (isVirtual(k)) this.results.delete(k);
 			return orig.apply(this, [ctx]);
 		}
 		try {
-			plugin.runCsvQuery(this, ctx, sources);
+			plugin.runCsvQuery(this, ctx, resolved);
 		} catch (e) {
 			console.error('[csv-bases]', e);
 		}
@@ -117,7 +117,7 @@ export function patchWrites(plugin: CsvBasesPlugin, patcher: Patcher): void {
 export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu: NewItemMenu): void {
 	patcher.patch(Object.getPrototypeOf(menu), 'open', orig => async function (this: NewItemMenu, name?: unknown, cb?: NewItemCallback) {
 		const controller = this.queryController;
-		const sources = controller ? plugin.registry.sourcesFor(controller) : null;
+		const sources = controller ? plugin.registry.sourcesFor(controller)?.sources : null;
 		if (!sources) return orig.apply(this, [name, cb]);
 		if (sources.length === 0) {
 			plugin.notice('source CSV introuvable.');
