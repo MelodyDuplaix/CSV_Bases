@@ -1,4 +1,4 @@
-import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { CsvOptions, headerNames, readTable, rowKeys } from './csv';
 import { MarkdownScan, newBlockId, scanMarkdown } from './markdown';
 import {
@@ -16,6 +16,7 @@ import {
 import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
+import { matchesPath, referencesOf, replaceReference, splitReference } from './links';
 import { ToolbarButtons } from './toolbar';
 import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
 
@@ -52,8 +53,10 @@ export default class CsvBasesPlugin extends Plugin {
 			this.registerEvent(this.app.vault.on('create', f => void this.onFileChanged(f)));
 			this.registerEvent(this.app.vault.on('delete', f => this.onFileRemoved(f.path)));
 			this.registerEvent(this.app.vault.on('rename', (f, old) => {
-				this.onFileRemoved(old);
-				void this.onFileChanged(f);
+				void this.updateBaseReferences(f, old).finally(() => {
+					this.onFileRemoved(old);
+					void this.onFileChanged(f);
+				});
 			}));
 			this.refreshControllers(false);
 		});
@@ -155,6 +158,41 @@ export default class CsvBasesPlugin extends Plugin {
 		controller.csvBasesProblems = problems;
 		this.toolbar.update(controller);
 		controller.requestNotifyView();
+	}
+
+	private async updateBaseReferences(file: TAbstractFile, oldPath: string): Promise<void> {
+		if (!(file instanceof TFile) || (file.extension !== 'csv' && file.extension !== 'md')) return;
+		let updated = 0;
+		for (const base of this.app.vault.getFiles()) {
+			if (base.extension !== 'base') continue;
+			const text = await this.app.vault.cachedRead(base);
+			if (!text.includes('csv')) continue;
+			let refs: string[];
+			try {
+				refs = referencesOf((parseYaml(text) as Record<string, unknown> | null)?.csv);
+			} catch {
+				continue;
+			}
+			const replacements: [string, string][] = [];
+			for (const ref of refs) {
+				const { linkpath, subpath, wiki } = splitReference(ref);
+				const dest = this.app.metadataCache.getFirstLinkpathDest(linkpath, base.path)
+					?? this.app.vault.getFileByPath(normalizePath(linkpath));
+				if (dest || !matchesPath(normalizePath(linkpath), oldPath)) continue;
+				const next = wiki
+					? this.registry.linkFor(file, subpath, base.path)
+					: file.path + (subpath ? '#' + subpath : '');
+				replacements.push([ref, next]);
+			}
+			if (replacements.length === 0) continue;
+			await this.app.vault.process(base, current => {
+				let out = current;
+				for (const [from, to] of replacements) out = replaceReference(out, from, to);
+				return out;
+			});
+			updated++;
+		}
+		if (updated) this.notice(`source renommée : ${updated} base(s) mise(s) à jour.`);
 	}
 
 	openRow(vf: VirtualFile): Promise<void> {
