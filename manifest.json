@@ -1,7 +1,7 @@
 {
 	"id": "csv-bases",
 	"name": "CSV Bases",
-	"version": "0.1.1",
+	"version": "0.1.3",
 	"minAppVersion": "1.16.0",
 	"description": "Use a CSV file, or a CSV block in a note, as the data source of a base, with read and write support in every view.",
 	"author": "Melody Duplaix",
