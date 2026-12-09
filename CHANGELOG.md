@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 — 2026-12-09
+
+Corrections issues de la revue automatique d'Obsidian.
+
+- Version minimale d'Obsidian : 1.16.0, la seule version testée (la 0.1.0 annonçait 1.10.0).
+- Onglet de réglages réécrit avec l'API déclarative d'Obsidian (`getSettingDefinitions`) : il n'a plus de titre « Interface » en tête, les réglages sont recherchables, et les sources chargées forment un groupe à part.
+- Lint officiel (`eslint-plugin-obsidianmd`) ajouté au projet et à la CI, avec les corrections qu'il demandait : valeurs `any` typées, promesses non attendues dans les menus, conversions de valeurs en texte, erreurs levées comme objets `Error`, bouton Supprimer du formulaire avec `setDestructive()` au lieu de `setWarning()` (déprécié).
+- Dépendance `builtin-modules` retirée (remplacée par `node:module`).
+- Les releases publient une attestation de provenance GitHub pour `main.js`, `manifest.json` et `styles.css`.
+- Nouveau workflow CI (lint, tests, build) sur `dev`, `main` et les pull requests.
+- Description du plugin sans balises de code.
+
 ## 0.1.0 — 2026-12-09
 
 Première version publiée. Un fichier `.csv` du coffre, ou un bloc ```` ```csv ```` d'une note, devient la source de données d'une base (plugin core Bases), en lecture et en écriture, dans toutes les vues.
