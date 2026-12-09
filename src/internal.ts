@@ -1,4 +1,4 @@
-import { App, BasesEntry, Component, FileView, ObjectValue, QueryController, TFile, TFolder, Vault, WorkspaceLeaf } from 'obsidian';
+import { App, BasesEntry, Component, FileView, Modal, ObjectValue, QueryController, TFile, TFolder, Vault, WorkspaceLeaf } from 'obsidian';
 import type { Frontmatter } from './csv';
 
 export interface BasesQuery {
@@ -78,6 +78,7 @@ export interface PropertyWidgetContext {
 	hoverSource: string;
 	onChange(value: unknown): void;
 	blur(): void;
+	filterSuggestion?(text: string): boolean;
 }
 
 export interface PropertyWidgetComponent {
@@ -170,6 +171,10 @@ export function controllerOfLeaf(leaf: WorkspaceLeaf): InternalQueryController |
 export function isExtensionRegistered(app: App, ext: string): boolean {
 	const registry = (app as unknown as { viewRegistry?: { isExtensionRegistered(e: string): boolean } }).viewRegistry;
 	return !!registry && registry.isExtensionRegistered(ext);
+}
+
+export function disableInitialFocus(modal: Modal): void {
+	(modal as unknown as { hasInitialInputFocus: boolean }).hasInitialInputFocus = false;
 }
 
 export function rerenderEmbeddedBases(app: App): void {

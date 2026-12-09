@@ -1,6 +1,6 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TextComponent, setIcon } from 'obsidian';
 import { ColumnType, CsvOptions, Frontmatter, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
-import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, propertyWidget } from '../internal';
+import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, disableInitialFocus, propertyWidget } from '../internal';
 import type { Source, SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
 
@@ -40,6 +40,7 @@ export class RowModal extends Modal {
 
 	constructor(private plugin: CsvBasesPlugin, private target: RowTarget) {
 		super(plugin.app);
+		disableInitialFocus(this);
 	}
 
 	onOpen(): void {
@@ -52,7 +53,7 @@ export class RowModal extends Modal {
 		const row = editing ? target.vf.csvBases.row : target.initial;
 		if (src) for (const col of src.columns) this.widgets[col.name] = col.widget;
 		this.opts = src ? plugin.registry.csvOptionsOf(src) : plugin.csvOptions();
-		this.keyColumn = !editing && src ? plugin.registry.keyColumn(src) : null;
+		this.keyColumn = src ? plugin.registry.keyColumn(src) : null;
 		plugin.suggestionSource = this.sourceId;
 
 		titleEl.setText(editing ? target.vf.basename : 'Nouvelle ligne');
@@ -63,7 +64,7 @@ export class RowModal extends Modal {
 			const k = findKey(row, h);
 			let value = k === undefined ? null : row[k] ?? null;
 			if (target.kind === 'new' && h === this.keyColumn) value = target.name || null;
-			this.addField(h, value, this.widgetOf(h), h === this.keyColumn ? plugin.settings.newRowName : undefined);
+			this.addField(h, value, this.widgetOf(h), !editing && h === this.keyColumn ? plugin.settings.newRowName : undefined);
 		}
 		for (const k of Object.keys(row)) {
 			if (!header.some(h => h.toLowerCase() === k.toLowerCase())) this.addField(k, row[k] ?? null, this.widgetOf(k));
@@ -155,7 +156,8 @@ export class RowModal extends Modal {
 					onChange: v => {
 						field.value = this.normalize(name, v, widget);
 					},
-					blur: () => {}
+					blur: () => {},
+					filterSuggestion: name === this.keyColumn ? () => false : undefined
 				}) ?? null;
 				if (placeholder) valueEl.querySelector('[placeholder]')?.setAttr('placeholder', placeholder);
 				return this.register(field);

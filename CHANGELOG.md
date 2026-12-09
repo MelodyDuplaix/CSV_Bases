@@ -1,6 +1,7 @@
 # Changelog
 
 ## Non publié
+- Formulaire : aucun champ n'a le focus à l'ouverture ; pas de suggestions sur le champ du nom.
 - Plus d'aperçu au survol sur une ligne CSV (il proposait de créer une note).
 - « Nouveau » ouvre le formulaire vide ; la ligne n'est créée qu'à l'enregistrement (« Sans titre » si le nom reste vide).
 - Bouton « Source CSV » réduit à une icône (la source s'affiche au survol).

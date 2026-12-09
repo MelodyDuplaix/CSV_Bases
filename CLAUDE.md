@@ -84,6 +84,8 @@ tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 
 ### 3 bis. Formulaire d'une ligne (`ui/modals.ts`)
 
+- Pas de focus initial : `disableInitialFocus` met `hasInitialInputFocus = false` (sinon `Modal.open` donne le focus au premier champ, ce qui ouvrait sa liste de suggestions).
+- Champ identifiant : `filterSuggestion: () => false` dans le contexte de l'éditeur natif retire les valeurs proposées (les liens `[[` restent).
 - Deux modes (`RowTarget`) : `edit` (ligne existante, avec transaction pour Ctrl+Z) et `new` (rien n'est écrit avant « Enregistrer » ; Annuler ne crée rien ; pas de bouton Supprimer).
 
 - Chaque champ est rendu par l'éditeur natif du panneau Propriétés : `metadataTypeManager.registeredTypeWidgets[type].render(el, valeur, ctx)` avec `ctx = { app, key, sourcePath, hoverSource, onChange, blur }` (signature lue dans `app.js` 1.16). Repli sur un `<input>` si l'éditeur manque ou lève une exception.
@@ -191,6 +193,5 @@ Autres faits utiles :
 - `csvOptions` vraiment par base (aujourd'hui par source), ce qui demanderait des `VirtualFile` par couple base/source.
 - Limiter l'exposition des colonnes aux menus de Bases (aujourd'hui elles apparaissent aussi dans « Toutes les propriétés »).
 - Performances sur de gros CSV (milliers de lignes) : `vf.stat` partagé, construction des lignes à la volée.
-- Formulaire : ne pas ouvrir la suggestion du premier champ à l'ouverture (focus automatique de la modale).
 - Sources JSON, sources hors coffre (`TExternalFile`).
 - Tester sur mobile.
