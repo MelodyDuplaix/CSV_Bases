@@ -1,136 +1,123 @@
 # CSV Bases
 
-Plugin Obsidian qui permet d'utiliser **un fichier CSV** ou **un bloc ```` ```csv ```` dans une note** comme source de données d'une base (plugin core Bases), à la place des notes individuelles.
+Obsidian plugin that uses **a CSV file** or **a ```` ```csv ```` block in a note** as the data source of a base (core Bases plugin), instead of individual notes.
 
-Chaque ligne du CSV devient une entrée de la base. Elle est donc visible dans **toutes les vues** : tableau, cartes, liste, kanban, et les vues ajoutées par d'autres plugins (testé avec Agate). Les modifications faites depuis la base sont réécrites dans le CSV.
+Each CSV row becomes an entry of the base, so it shows up in **every view**: table, cards, list, kanban, and views added by other plugins (tested with Agate). Changes made from the base are written back to the CSV.
 
-> ⚠️ Le plugin s'appuie sur des API internes de Bases (monkey-patch). Il peut casser lors d'une mise à jour d'Obsidian. Testé sur Obsidian 1.16.
+> [!NOTE]
+> This plugin was developed with the help of generative AI. Every feature was designed and specified by the author, and the code was reviewed and tested by hand in Obsidian.
 
-## Fonctionnalités
+> ⚠️ The plugin relies on internal Bases APIs (monkey-patching). It may break when Obsidian is updated. Tested on Obsidian 1.16.
 
-- **Source CSV** : un fichier `.csv` du coffre, un bloc ```` ```csv ```` d'une note, ou plusieurs sources fusionnées.
-- **Lecture** : délimiteur détecté automatiquement (`,`, `;`, tabulation), guillemets, virgule décimale, nombres et booléens typés.
-- **Écriture** depuis la base : édition de cellule, effacement d'une sélection, déplacement de carte dans un kanban, annuler/rétablir, bouton « Nouveau », suppression d'une ligne, nouvelle colonne.
-- **Nouveau** : le bouton « Nouveau » de la base ouvre le formulaire vide (nom en attente, « Sans titre » s'il reste vide). La ligne n'est créée qu'à l'enregistrement ; dans un kanban, la colonne choisie est préremplie.
-- **Formulaire** : un clic sur une ligne ouvre un formulaire avec les mêmes éditeurs que le panneau Propriétés (sélecteur de date, listes, cases à cocher, liens `[[…]]`) et la suggestion des valeurs déjà présentes dans la colonne. Ses modifications s'annulent avec Ctrl+Z dans la vue.
-- **Fidélité** : seules les cellules réellement modifiées sont réécrites (`007`, `1.50`, `TRUE` restent tels quels).
-- **Interface** : un bouton « Source CSV » dans la barre d'outils des bases, des entrées dans le clic droit (fichier `.base`, fichier `.csv`, bloc CSV dans l'éditeur) et des commandes.
-- **Réglages** : voir plus bas.
+The interface follows Obsidian's language: French when Obsidian is set to French, English otherwise.
 
-## Utilisation
+## Features
 
-### Relier une base à un CSV
+- **CSV source**: a `.csv` file in the vault, a ```` ```csv ```` block in a note, or several sources merged together.
+- **Reading**: delimiter detected automatically (`,`, `;`, tab), quotes, decimal comma, typed numbers and booleans.
+- **Writing** from the base: cell editing, clearing a selection, moving a card in a kanban, undo/redo, the "New" button, deleting a row, new columns.
+- **New rows**: the base's "New" button opens an empty form (name left blank, "Untitled" if it stays empty). The row is only created when you save; in a kanban, the chosen column is prefilled.
+- **Row form**: clicking a row opens a form with the same editors as the Properties panel (date picker, lists, checkboxes, `[[…]]` links) and suggestions from the values already in the column. Its changes can be undone with Ctrl+Z in the view.
+- **Faithful writing**: only the cells that actually changed are rewritten (`007`, `1.50`, `TRUE` stay as they are).
+- **Interface**: a "CSV source" button in the base toolbar, context menu entries (`.base` file, `.csv` file, CSV block in the editor) and commands.
+- **Settings**: see below.
 
-Le plus simple est de passer par l'une de ces options :
+## Usage
 
-- le bouton **Source CSV** (icône de tableau, à gauche de « Nouveau ») dans la barre d'outils de la base, aussi sur une base intégrée dans une note (bloc ```` ```base ````). Survoler l'icône affiche la source ; elle passe en orange si la source est introuvable ;
-- un clic droit sur le fichier `.base` → **Définir la source CSV…** ;
-- un clic droit sur un fichier `.csv` → **Créer une base à partir de ce CSV** ;
-- dans l'éditeur, un clic droit dans un bloc ```` ```csv ```` → **Créer une base à partir de ce bloc CSV**.
+### Link a base to a CSV
 
-La source est enregistrée dans le fichier `.base` sous une clé `csv:`. Bases conserve les clés qu'il ne connaît pas.
+The easiest way is one of the following:
+
+- the **CSV source** button (table icon, left of "New") in the base toolbar, also available on a base embedded in a note (```` ```base ```` block). Hovering the icon shows the source; it turns orange if the source cannot be found;
+- right-click the `.base` file → **Set CSV source…**;
+- right-click a `.csv` file → **Create a base from this CSV**;
+- in the editor, right-click inside a ```` ```csv ```` block → **Create a base from this CSV block**.
+
+The source is stored in the `.base` file under a `csv:` key. Bases keeps keys it does not know.
 
 ```yaml
-csv: "[[livres.csv]]"
+csv: "[[books.csv]]"
 views:
   - type: table
-    name: Tableau
+    name: Table
 ```
 
-| Valeur de `csv:` | Source |
+| `csv:` value | Source |
 |---|---|
-| `"[[livres.csv]]"` ou `Dossier/livres.csv` | un fichier CSV |
-| `"[[Ma note]]"` | le premier bloc ```` ```csv ```` de la note |
-| `"[[Ma note#Section]]"` | le premier bloc CSV sous ce titre |
-| `"[[Ma note#^mon-id]]"` | le bloc suivi d'une ligne `^mon-id` |
-| une liste YAML de ces valeurs | toutes ces sources fusionnées |
+| `"[[books.csv]]"` or `Folder/books.csv` | a CSV file |
+| `"[[My note]]"` | the first ```` ```csv ```` block of the note |
+| `"[[My note#Section]]"` | the first CSV block under that heading |
+| `"[[My note#^my-id]]"` | the block followed by a `^my-id` line |
+| a YAML list of these values | all these sources merged |
 
-Une base qui a une clé `csv:` n'affiche **que** les lignes de ses sources. Les filtres, les formules, les tris et les groupes s'appliquent ensuite normalement. Une base sans clé `csv:` n'est pas modifiée.
+A base with a `csv:` key shows **only** the rows of its sources. Filters, formulas, sorting and grouping then apply as usual. A base without a `csv:` key is left untouched.
 
-Quand une source est renommée ou déplacée, la clé `csv:` des fichiers `.base` qui la citent est mise à jour automatiquement. Une source introuvable est signalée par une notice et par une icône d'alerte sur le bouton « Source CSV ».
+When a source is renamed or moved, the `csv:` key of the `.base` files that reference it is updated automatically. A missing source is reported by a notice and by a warning icon on the "CSV source" button.
 
-### Options d'une base : `csvOptions`
+### Per-base options: `csvOptions`
 
 ```yaml
-csv: "[[livres.csv]]"
+csv: "[[books.csv]]"
 csvOptions:
-  id: isbn               # colonne qui sert de nom de ligne (par défaut : la 1re)
-  listSeparator: " | "   # séparateur des listes pour cette source
-  types:                 # types forcés : text, number, checkbox, date, datetime, list
+  id: isbn               # column used as the row name (default: the first one)
+  listSeparator: " | "   # list separator for this source
+  types:                 # forced types: text, number, checkbox, date, datetime, list
     genres: list
-    code_postal: text
-    lu_le: date
+    zip_code: text
+    read_on: date
 ```
 
-- `text` garde la valeur telle quelle (utile pour les codes à zéro initial) ; `list` découpe la cellule avec le séparateur ; `checkbox` accepte aussi `oui`/`non`, `vrai`/`faux`, `x`, `1`/`0`.
-- Les noms français (`texte`, `nombre`, `liste`, `booléen`) sont acceptés.
-- Les options s'appliquent à la **source**. Si deux bases déclarent des options différentes pour la même source, la première l'emporte et une notice le signale.
+- `text` keeps the value as is (useful for codes with leading zeros); `list` splits the cell with the separator; `checkbox` also accepts `oui`/`non`, `vrai`/`faux`, `yes`/`no`, `true`/`false`, `x`, `1`/`0`.
+- French type names (`texte`, `nombre`, `liste`, `booléen`) are accepted too.
+- Options apply to the **source**. If two bases declare different options for the same source, the first one wins and a notice reports it.
 
-### Les lignes
+### Rows
 
-- La **première colonne** (ou celle de `csvOptions.id`) sert de nom de ligne (`file.name`) si ses valeurs sont toutes remplies et uniques. Sinon, les lignes s'appellent `ligne-1`, `ligne-2`…
-- Les dates au format `AAAA-MM-JJ` (et `AAAA-MM-JJTHH:mm`) sont reconnues comme dates. Les nombres à zéro initial et ceux de plus de 15 chiffres restent du texte.
-- Les colonnes sont des propriétés : on y accède par `statut`, `note.statut`, etc.
-- Une propriété qui n'existe pas dans le CSV, si on la définit depuis la base ou le formulaire, crée une nouvelle colonne (une notice le signale ; voir le réglage ci-dessous).
+- The **first column** (or the `csvOptions.id` column) is used as the row name (`file.name`) if all its values are filled in and unique. Otherwise rows are named `row-1`, `row-2`… (`ligne-1`, `ligne-2`… in French).
+- Dates in `YYYY-MM-DD` format (and `YYYY-MM-DDTHH:mm`) are recognized as dates. Numbers with leading zeros and numbers longer than 15 digits stay text.
+- Columns are properties: use `status`, `note.status`, etc.
+- Setting a property that does not exist in the CSV, from the base or the form, creates a new column (a notice reports it; see the setting below).
 
-### Réglages
+### Settings
 
-| Réglage | Rôle |
+| Setting | Purpose |
 |---|---|
-| Bouton dans la barre d'outils | affiche ou masque le bouton « Source CSV » |
-| Clic sur une ligne | ouvre le formulaire ou la source (note ou CSV) |
-| Confirmer la suppression | demande une confirmation avant de supprimer une ligne |
-| Nom des nouvelles lignes | valeur par défaut de la 1re colonne (« Sans titre ») |
-| Créer une colonne pour une propriété inconnue | désactivé, une propriété absente du CSV écrite par une vue est ignorée (le formulaire peut toujours ajouter un champ) |
-| Proposer les colonnes comme propriétés | nécessaire pour grouper, trier ou filtrer sur une colonne qui n'existe dans aucune note |
-| Détecter les nombres et les booléens | désactivé, toutes les cellules sont lues comme du texte |
-| Séparateur décimal à l'écriture | automatique, point ou virgule |
-| Séparateur des listes | pour écrire une propriété de type liste dans une cellule |
+| Toolbar button | shows or hides the "CSV source" button |
+| Row click | opens the form or the source (note or CSV) |
+| Confirm deletion | asks for confirmation before deleting a row |
+| New row name | default value of the first column ("Untitled" when empty) |
+| Create a column for an unknown property | when off, a property missing from the CSV and written by a view is ignored (the form can still add a field) |
+| Offer columns as properties | needed to group, sort or filter on a column that does not exist in any note |
+| Detect numbers and booleans | when off, every cell is read as text |
+| Decimal separator when writing | automatic, dot or comma |
+| List separator | used to write a list property into a cell |
 
-## Accès au coffre
+## Vault access
 
-Le plugin lit et écrit uniquement les CSV et les notes citées comme sources, ainsi que les fichiers `.base` qui y font référence. Il parcourt la liste des fichiers du coffre dans deux cas seulement :
+The plugin only reads and writes the CSV files and notes used as sources, and the `.base` files that reference them. It goes through the vault's file list in two cases only:
 
-- le sélecteur de source (bouton de la barre d'outils, commandes) liste les fichiers `.csv` et les blocs ```` ```csv ```` des notes ;
-- après le renommage ou le déplacement d'un CSV ou d'une note, il cherche les fichiers `.base` dont la clé `csv:` pointe vers l'ancien chemin, pour la mettre à jour.
+- the source picker (toolbar button, commands) lists `.csv` files and ```` ```csv ```` blocks in notes;
+- after a CSV or a note is renamed or moved, it looks for `.base` files whose `csv:` key points to the old path, to update it.
 
-Aucune donnée ne quitte le coffre.
+No data leaves the vault.
 
-## Limites connues
+## Known limitations
 
-- Le renommage d'une source met à jour les fichiers `.base`, pas les blocs ```` ```base ```` intégrés dans des notes.
-- Modifier la valeur de la colonne identifiant crée en pratique une « nouvelle » ligne pour Bases, et Annuler ne la retrouve pas.
-- Sans identifiant unique, une ligne est retrouvée par sa position : si le fichier a changé entre-temps, l'écriture est refusée plutôt que de modifier la mauvaise ligne.
-- Les listes ne sont relues comme des listes que si la colonne est déclarée `list` dans `csvOptions` (ou typée liste dans le coffre).
-- Les plugins de vue qui lisent `metadataCache` ou le contenu du fichier directement, au lieu de passer par `BasesEntry`, verront des lignes vides.
-- La commande CLI `obsidian base:query` ne voit pas les lignes CSV.
-- À la première écriture, les guillemets inutiles sont retirés et les lignes trop courtes sont complétées.
+- Renaming a source updates `.base` files, not ```` ```base ```` blocks embedded in notes.
+- Changing the value of the ID column effectively creates a "new" row for Bases, and Undo cannot find it.
+- Without a unique ID, a row is located by its position: if the file changed in the meantime, the write is refused rather than editing the wrong row.
+- Lists are read back as lists only if the column is declared `list` in `csvOptions` (or typed as a list in the vault).
+- View plugins that read `metadataCache` or the file content directly, instead of going through `BasesEntry`, will see empty rows.
+- The `obsidian base:query` CLI command does not see CSV rows.
+- On the first write, unnecessary quotes are removed and short rows are padded.
 
-## Développement
+## Development
 
 ```powershell
 npm install
-copy dev.config.example.json dev.config.json   # puis adapter pluginDir
-npm run dev        # build en continu + copie dans le coffre de test
-npm run build      # vérification des types + build minifié
-npm test           # tests unitaires (vitest)
-npm run lint       # lint officiel d'Obsidian (eslint-plugin-obsidianmd)
+copy dev.config.example.json dev.config.json   # then set pluginDir
+npm run dev        # watch build + copy to the test vault
+npm run build      # type check + minified build
+npm test           # unit tests (vitest)
+npm run lint       # official Obsidian lint (eslint-plugin-obsidianmd)
 ```
-
-### Publier une version
-
-1. Mettre le même numéro dans `manifest.json`, `package.json` (et `package-lock.json`) et ajouter une clé dans `versions.json` (version → `minAppVersion`).
-2. Ajouter une section `## X.Y.Z — date` en tête de `CHANGELOG.md` : elle sert de notes de version.
-3. Committer sur `main`, puis `git tag X.Y.Z` et `git push origin X.Y.Z` (tag sans `v`, convention Obsidian).
-
-Le workflow `.github/workflows/release.yml` vérifie que le tag correspond aux versions, lance le lint, les tests et le build, publie une attestation de provenance GitHub pour `main.js`, `manifest.json` et `styles.css`, puis crée la release avec ces trois fichiers. Le workflow `ci.yml` lance le lint, les tests et le build à chaque push sur `dev` ou `main` et sur les pull requests.
-
-Sous Windows, lancer `npm test` depuis un chemin qui commence par `C:` en majuscule : avec `c:` (terminal de VS Code), vitest 1.x ne trouve aucun test (« No test suite found »).
-
-`dev.config.json` (ignoré par git), ou la variable d'environnement `CSV_BASES_PLUGIN_DIR`, indique le dossier du plugin dans le coffre de test. Après chaque build, `main.js`, `manifest.json` et `styles.css` y sont copiés.
-
-Les informations techniques (fonctionnement interne, internes de Bases, procédure en cas de casse) sont dans [CLAUDE.md](CLAUDE.md).
-
-## Licence
-
-MIT

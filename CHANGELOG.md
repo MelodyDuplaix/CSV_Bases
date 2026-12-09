@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — 2026-12-09
+
+- L'interface suit la langue d'Obsidian : français si Obsidian est en français, anglais sinon (commandes, menus, formulaire, réglages, notices, info-bulles).
+- Le nom par défaut des nouvelles lignes est traduit (« Sans titre » / « Untitled ») ; les lignes sans identifiant s'appellent `ligne-N` en français et `row-N` en anglais.
+- README et description du plugin en anglais, avec une mention de l'usage d'une IA générative.
+
 ## 0.1.1 — 2026-12-09
 
 Corrections issues de la revue automatique d'Obsidian.

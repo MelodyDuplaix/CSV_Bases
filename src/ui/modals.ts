@@ -3,6 +3,7 @@ import { ColumnType, CsvOptions, Frontmatter, cellText, findKey, isListWidget, s
 import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, disableInitialFocus, propertyWidget } from '../internal';
 import type { Source, SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
+import { t } from '../i18n';
 
 interface Field {
 	name: string;
@@ -56,7 +57,7 @@ export class RowModal extends Modal {
 		this.keyColumn = src ? plugin.registry.keyColumn(src) : null;
 		plugin.suggestionSource = this.sourceId;
 
-		titleEl.setText(editing ? target.vf.basename : 'Nouvelle ligne');
+		titleEl.setText(editing ? target.vf.basename : t('modal.newRow'));
 		this.modalEl.addClass('csv-bases-modal');
 		contentEl.createEl('p', { text: label || this.sourceId, cls: 'csv-bases-source' });
 		this.fieldsEl = contentEl.createDiv({ cls: 'csv-bases-fields' });
@@ -64,7 +65,7 @@ export class RowModal extends Modal {
 			const k = findKey(row, h);
 			let value = k === undefined ? null : row[k] ?? null;
 			if (target.kind === 'new' && h === this.keyColumn) value = target.name || null;
-			this.addField(h, value, this.widgetOf(h), !editing && h === this.keyColumn ? plugin.settings.newRowName : undefined);
+			this.addField(h, value, this.widgetOf(h), !editing && h === this.keyColumn ? plugin.newRowName() : undefined);
 		}
 		for (const k of Object.keys(row)) {
 			if (!header.some(h => h.toLowerCase() === k.toLowerCase())) this.addField(k, row[k] ?? null, this.widgetOf(k));
@@ -72,29 +73,29 @@ export class RowModal extends Modal {
 
 		let newName = '';
 		new Setting(contentEl)
-			.setName('Ajouter un champ')
-			.setDesc('Crée une nouvelle colonne dans le CSV à l\'enregistrement.')
-			.addText(t => {
-				t.setPlaceholder('nom de la colonne').onChange(v => {
+			.setName(t('modal.addField'))
+			.setDesc(t('modal.addFieldDesc'))
+			.addText(text => {
+				text.setPlaceholder(t('modal.columnName')).onChange(v => {
 					newName = v.trim();
 				});
-				t.inputEl.addEventListener('keydown', e => {
+				text.inputEl.addEventListener('keydown', e => {
 					if (e.key === 'Enter' && !e.isComposing) {
 						e.preventDefault();
 						this.addNewField(newName);
 					}
 				});
-				this.newFieldInput = t;
+				this.newFieldInput = text;
 			})
 			.addExtraButton(b => b
 				.setIcon('lucide-plus')
-				.setTooltip('Ajouter')
+				.setTooltip(t('modal.add'))
 				.onClick(() => this.addNewField(newName)));
 
 		const buttons = new Setting(contentEl);
 		if (target.kind === 'edit') {
 			buttons.addButton(b => b
-				.setButtonText('Supprimer la ligne')
+				.setButtonText(t('modal.deleteRow'))
 				.setDestructive()
 				.onClick(() => {
 					this.close();
@@ -102,8 +103,8 @@ export class RowModal extends Modal {
 				}));
 		}
 		buttons
-			.addButton(b => b.setButtonText('Annuler').onClick(() => this.close()))
-			.addButton(b => b.setButtonText('Enregistrer').setCta().onClick(() => void this.save()));
+			.addButton(b => b.setButtonText(t('modal.cancel')).onClick(() => this.close()))
+			.addButton(b => b.setButtonText(t('modal.save')).setCta().onClick(() => void this.save()));
 
 		this.scope.register(['Mod'], 'Enter', e => {
 			e.preventDefault();
@@ -199,7 +200,7 @@ export class RowModal extends Modal {
 	private addNewField(name: string): void {
 		if (!name) return;
 		if (this.fields.some(f => f.name.toLowerCase() === name.toLowerCase())) {
-			new Notice(`Le champ « ${name} » existe déjà.`);
+			new Notice(t('notice.fieldExists', { name }));
 			return;
 		}
 		const field = this.addField(name, null, assignedWidget(this.app, name) ?? 'text');
@@ -260,8 +261,8 @@ export class ConfirmModal extends Modal {
 		titleEl.setText(this.heading);
 		contentEl.createEl('p', { text: this.message });
 		new Setting(contentEl)
-			.addButton(b => b.setButtonText('Annuler').onClick(() => this.close()))
-			.addButton(b => b.setButtonText('Supprimer').setDestructive().onClick(async () => {
+			.addButton(b => b.setButtonText(t('modal.cancel')).onClick(() => this.close()))
+			.addButton(b => b.setButtonText(t('modal.delete')).setDestructive().onClick(async () => {
 				this.close();
 				await this.onConfirm();
 			}));
@@ -275,7 +276,7 @@ export class ConfirmModal extends Modal {
 export class SourceSuggestModal extends FuzzySuggestModal<SourceItem> {
 	constructor(app: App, private items: SourceItem[], private onChoose: (item: SourceItem) => void) {
 		super(app);
-		this.setPlaceholder('Choisir un fichier CSV ou un bloc CSV…');
+		this.setPlaceholder(t('modal.pickSource'));
 	}
 
 	getItems(): SourceItem[] {
@@ -286,7 +287,7 @@ export class SourceSuggestModal extends FuzzySuggestModal<SourceItem> {
 		if (item.kind === 'file') return item.file.path;
 		const where = item.heading ? ` › ${item.heading}` : '';
 		const id = item.id ? ` ^${item.id}` : '';
-		return `${item.file.path}${where} › bloc CSV ${(item.index ?? 0) + 1}${id}`;
+		return `${item.file.path}${where} › ${t('source.blockNumber', { n: (item.index ?? 0) + 1 })}${id}`;
 	}
 
 	onChooseItem(item: SourceItem): void {
