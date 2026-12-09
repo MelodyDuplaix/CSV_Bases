@@ -7,15 +7,16 @@ Mémoire technique pour reprendre le travail sur ce plugin. À lire en entier av
 Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
 
 - Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.16.0 depuis la 0.1.1 (l'onglet de réglages utilise l'API déclarative, apparue en 1.13). Types `obsidian` utilisés pour vérifier le code : 1.16.0.
-- Auteure : Melody. L'interface et la doc sont **en français**.
+- Auteure : Melody. L'interface suit la langue d'Obsidian (français ou anglais). Le README est en anglais, CLAUDE.md et le CHANGELOG en français.
 - Statut : publié en 0.1.1 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
-- Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans le README).
+- Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans « Publier une version », plus bas).
 
 ## Conventions du projet
 
 - **Pas de commentaires dans le code** : Melody préfère ajouter les siens. Les explications vont ici.
 - Tous les accès aux API non documentées passent par `src/internal.ts`, avec des casts explicites (`as unknown as …`). Ne jamais en disperser ailleurs.
-- Textes d'interface en français. Notices préfixées par `CSV Bases : ` (via `plugin.notice()`).
+- Textes d'interface traduits par `src/i18n.ts` : `t('clé', { variable })`, anglais (`en`, référence des clés) et français (`fr`, typé `Record<MessageKey, string>` donc complet). `setLanguage(getLanguage())` au début d'`onload` ; anglais pour toute langue non traduite. Jamais de texte en dur ailleurs. Dans `sources.ts`, la fonction est importée sous le nom `tr` (la table CSV s'appelle `t`). Notices préfixées par `t('notice.prefix')` (via `plugin.notice()`).
+- `newRowName` vide = nom par défaut traduit (`plugin.newRowName()`). L'ancienne valeur enregistrée « Sans titre » est ramenée à vide au chargement. Les lignes sans clé s'appellent `row-N` / `ligne-N` selon la langue.
 - Indentation par tabulations (voir `.editorconfig`). TypeScript strict.
 - Toute écriture dans un CSV ou une note passe par `vault.process` (lecture + écriture atomiques). On relit le fichier au moment d'écrire, jamais à partir de l'état en mémoire.
 
@@ -32,6 +33,7 @@ src/
   options.ts    fonctions pures : lecture de csvOptions (testées)
   markdown.ts   fonctions pures : repérage des blocs ```csv, titres, ^id (testées)
   toolbar.ts    bouton « Source CSV » injecté dans la barre d'outils des bases
+  i18n.ts       traductions (en, fr) et t() (testé)
   settings.ts   réglages + onglet de réglages (API déclarative getSettingDefinitions / getControlValue / setControlValue)
   ui/modals.ts  formulaire d'une ligne, confirmation, sélecteur de source
 tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
@@ -168,7 +170,8 @@ Autres faits utiles :
 - `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. `npm run lint` = `eslint .` avec `eslint-plugin-obsidianmd` (config `recommended`, `eslint.config.mjs`) : c'est le lint de la revue automatique d'Obsidian, il doit rester à 0 problème (CI : `ci.yml` et `release.yml`).
 - Conflit de règles : `obsidianmd/prefer-instanceof` réclame `el.instanceOf(HTMLElement)`, que `@typescript-eslint/no-deprecated` signale comme déprécié en 1.16. Éviter les deux (test de propriété, par ex. `'blur' in el`).
 - Releases : `release.yml` publie une attestation de provenance (`actions/attest-build-provenance`) pour les trois fichiers ; la revue d'Obsidian la recommande.
-- Vault Enumeration (signalé par la revue) : `getFiles`/`getMarkdownFiles` ne servent qu'au sélecteur de source (`collectItems`) et à `updateBaseReferences` après un renommage. Documenté dans le README (« Accès au coffre »). Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
+- Vault Enumeration (signalé par la revue) : `getFiles`/`getMarkdownFiles` ne servent qu'au sélecteur de source (`collectItems`) et à `updateBaseReferences` après un renommage. Documenté dans le README (« Vault access »).
+- Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`, `i18n.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
 - ⚠️ vitest 1.x sous Windows : lancé depuis `c:\…` (minuscule, cas du terminal VS Code), il répond « No test suite found ». Lancer depuis `C:\…` (PowerShell : `Set-Location 'C:\Users\melos\Documents\CSV_Bases'`).
 - Test dans Obsidian en ligne de commande : `obsidian vault=test eval code="…"` (CLI officielle). Pour recharger le plugin de façon fiable : `app.plugins.disablePlugin('csv-bases')` puis `enablePlugin`.
 - Rechargement à chaud : le plugin **Developer Toolbox** est installé dans le coffre de test. Ajouter `csv-bases` à `tools.reloader.devPluginIds` dans ses réglages pour recharger le plugin à chaque build.
@@ -176,6 +179,14 @@ Autres faits utiles :
   - `livres.csv` (`;`, virgules décimales, champ entre guillemets avec `;`) et `livres.base` (3 vues, une formule) ;
   - `Lectures et films.md` (2 blocs CSV, un bloc JS piège, `^films`), `films (bloc).base`, `séries (bloc).base`.
 - Le coffre de test est synchronisé (Obsidian Sync) et le plugin core « Récupération de fichiers » est actif : on peut récupérer une version antérieure d'un CSV.
+
+### Publier une version
+
+1. Mettre le même numéro dans `manifest.json`, `package.json` (champ `version` et `packages[""].version` de `package-lock.json`) et ajouter une clé dans `versions.json` (version → `minAppVersion`).
+2. Ajouter une section `## X.Y.Z — date` en tête de `CHANGELOG.md` : le workflow l'extrait comme notes de version.
+3. Fusionner `dev` dans `main`, puis `git tag X.Y.Z` et `git push origin X.Y.Z` (tag sans `v`, convention Obsidian).
+
+`release.yml` vérifie que le tag correspond aux versions, lance lint, tests et build, publie l'attestation de provenance, puis crée la release avec `main.js`, `manifest.json` et `styles.css`. `ci.yml` lance lint, tests et build à chaque push sur `dev`/`main` et sur les pull requests.
 
 ### Check-list de test manuel
 

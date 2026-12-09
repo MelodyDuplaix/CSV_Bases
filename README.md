@@ -9,17 +9,17 @@ Each CSV row becomes an entry of the base, so it shows up in **every view**: tab
 
 > ⚠️ The plugin relies on internal Bases APIs (monkey-patching). It may break when Obsidian is updated. Tested on Obsidian 1.16.
 
-The plugin interface is in French. The labels below are given in French, with their English meaning.
+The interface follows Obsidian's language: French when Obsidian is set to French, English otherwise.
 
 ## Features
 
 - **CSV source**: a `.csv` file in the vault, a ```` ```csv ```` block in a note, or several sources merged together.
 - **Reading**: delimiter detected automatically (`,`, `;`, tab), quotes, decimal comma, typed numbers and booleans.
-- **Writing** from the base: cell editing, clearing a selection, moving a card in a kanban, undo/redo, the "Nouveau" (New) button, deleting a row, new columns.
-- **New rows**: the base's "Nouveau" button opens an empty form (name left blank, "Sans titre" (Untitled) if it stays empty). The row is only created when you save; in a kanban, the chosen column is prefilled.
+- **Writing** from the base: cell editing, clearing a selection, moving a card in a kanban, undo/redo, the "New" button, deleting a row, new columns.
+- **New rows**: the base's "New" button opens an empty form (name left blank, "Untitled" if it stays empty). The row is only created when you save; in a kanban, the chosen column is prefilled.
 - **Row form**: clicking a row opens a form with the same editors as the Properties panel (date picker, lists, checkboxes, `[[…]]` links) and suggestions from the values already in the column. Its changes can be undone with Ctrl+Z in the view.
 - **Faithful writing**: only the cells that actually changed are rewritten (`007`, `1.50`, `TRUE` stay as they are).
-- **Interface**: a "Source CSV" button in the base toolbar, context menu entries (`.base` file, `.csv` file, CSV block in the editor) and commands.
+- **Interface**: a "CSV source" button in the base toolbar, context menu entries (`.base` file, `.csv` file, CSV block in the editor) and commands.
 - **Settings**: see below.
 
 ## Usage
@@ -28,10 +28,10 @@ The plugin interface is in French. The labels below are given in French, with th
 
 The easiest way is one of the following:
 
-- the **Source CSV** button (table icon, left of "Nouveau") in the base toolbar, also available on a base embedded in a note (```` ```base ```` block). Hovering the icon shows the source; it turns orange if the source cannot be found;
-- right-click the `.base` file → **Définir la source CSV…** (Set CSV source);
-- right-click a `.csv` file → **Créer une base à partir de ce CSV** (Create a base from this CSV);
-- in the editor, right-click inside a ```` ```csv ```` block → **Créer une base à partir de ce bloc CSV** (Create a base from this CSV block).
+- the **CSV source** button (table icon, left of "New") in the base toolbar, also available on a base embedded in a note (```` ```base ```` block). Hovering the icon shows the source; it turns orange if the source cannot be found;
+- right-click the `.base` file → **Set CSV source…**;
+- right-click a `.csv` file → **Create a base from this CSV**;
+- in the editor, right-click inside a ```` ```csv ```` block → **Create a base from this CSV block**.
 
 The source is stored in the `.base` file under a `csv:` key. Bases keeps keys it does not know.
 
@@ -52,7 +52,7 @@ views:
 
 A base with a `csv:` key shows **only** the rows of its sources. Filters, formulas, sorting and grouping then apply as usual. A base without a `csv:` key is left untouched.
 
-When a source is renamed or moved, the `csv:` key of the `.base` files that reference it is updated automatically. A missing source is reported by a notice and by a warning icon on the "Source CSV" button.
+When a source is renamed or moved, the `csv:` key of the `.base` files that reference it is updated automatically. A missing source is reported by a notice and by a warning icon on the "CSV source" button.
 
 ### Per-base options: `csvOptions`
 
@@ -73,7 +73,7 @@ csvOptions:
 
 ### Rows
 
-- The **first column** (or the `csvOptions.id` column) is used as the row name (`file.name`) if all its values are filled in and unique. Otherwise rows are named `ligne-1`, `ligne-2`…
+- The **first column** (or the `csvOptions.id` column) is used as the row name (`file.name`) if all its values are filled in and unique. Otherwise rows are named `row-1`, `row-2`… (`ligne-1`, `ligne-2`… in French).
 - Dates in `YYYY-MM-DD` format (and `YYYY-MM-DDTHH:mm`) are recognized as dates. Numbers with leading zeros and numbers longer than 15 digits stay text.
 - Columns are properties: use `status`, `note.status`, etc.
 - Setting a property that does not exist in the CSV, from the base or the form, creates a new column (a notice reports it; see the setting below).
@@ -82,10 +82,10 @@ csvOptions:
 
 | Setting | Purpose |
 |---|---|
-| Toolbar button | shows or hides the "Source CSV" button |
+| Toolbar button | shows or hides the "CSV source" button |
 | Row click | opens the form or the source (note or CSV) |
 | Confirm deletion | asks for confirmation before deleting a row |
-| New row name | default value of the first column ("Sans titre") |
+| New row name | default value of the first column ("Untitled" when empty) |
 | Create a column for an unknown property | when off, a property missing from the CSV and written by a view is ignored (the form can still add a field) |
 | Offer columns as properties | needed to group, sort or filter on a column that does not exist in any note |
 | Detect numbers and booleans | when off, every cell is read as text |
@@ -121,21 +121,3 @@ npm run build      # type check + minified build
 npm test           # unit tests (vitest)
 npm run lint       # official Obsidian lint (eslint-plugin-obsidianmd)
 ```
-
-### Publishing a release
-
-1. Set the same version in `manifest.json`, `package.json` (and `package-lock.json`) and add a key to `versions.json` (version → `minAppVersion`).
-2. Add a `## X.Y.Z — date` section at the top of `CHANGELOG.md`: it is used as the release notes.
-3. Commit on `main`, then `git tag X.Y.Z` and `git push origin X.Y.Z` (tag without `v`, Obsidian convention).
-
-The `.github/workflows/release.yml` workflow checks that the tag matches the versions, runs lint, tests and build, publishes a GitHub build provenance attestation for `main.js`, `manifest.json` and `styles.css`, then creates the release with these three files. The `ci.yml` workflow runs lint, tests and build on every push to `dev` or `main` and on pull requests.
-
-On Windows, run `npm test` from a path starting with an uppercase `C:`: with `c:` (VS Code terminal), vitest 1.x finds no tests ("No test suite found").
-
-`dev.config.json` (ignored by git), or the `CSV_BASES_PLUGIN_DIR` environment variable, gives the plugin folder in the test vault. After each build, `main.js`, `manifest.json` and `styles.css` are copied there.
-
-Technical notes (internals, Bases internals, what to do when an update breaks the plugin) are in [CLAUDE.md](CLAUDE.md), in French.
-
-## License
-
-MIT
