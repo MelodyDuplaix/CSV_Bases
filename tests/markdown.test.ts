@@ -67,3 +67,11 @@ describe('scanMarkdown', () => {
 		expect(out.replace(/\r\n/g, '').includes('\n')).toBe(false);
 	});
 });
+
+describe('scanMarkdown pour une autre langue', () => {
+	it('repère les blocs base', () => {
+		const scan = scanMarkdown('# A\n\n```base\ncsv: x.csv\n```\n\n```csv\na\n```\n', 'base');
+		expect(scan.blocks).toHaveLength(1);
+		expect(blockContent(scan, scan.blocks[0])).toBe('csv: x.csv');
+	});
+});

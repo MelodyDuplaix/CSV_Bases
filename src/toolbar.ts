@@ -1,5 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
-import { InternalQueryController, baseFileOf } from './internal';
+import { InternalQueryController, hostFileOf } from './internal';
 import type CsvBasesPlugin from './main';
 
 const ITEM_CLASS = 'csv-bases-toolbar-item';
@@ -18,7 +18,7 @@ export class ToolbarButtons {
 	update(controller: InternalQueryController): void {
 		const toolbar = controller.viewHeaderEl?.querySelector<HTMLElement>('.bases-toolbar') ?? null;
 		const existing = toolbar?.querySelector<HTMLElement>(`:scope > .${ITEM_CLASS}`) ?? null;
-		const base = baseFileOf(this.plugin.app, controller);
+		const base = hostFileOf(this.plugin.app, controller);
 		if (!toolbar || !base || !this.plugin.settings.showToolbarButton) {
 			existing?.remove();
 			return;
@@ -76,7 +76,7 @@ export class ToolbarButtons {
 
 	private openMenu(controller: InternalQueryController, evt: MouseEvent | null, pos?: { x: number; y: number }): void {
 		const { plugin } = this;
-		const base = baseFileOf(plugin.app, controller);
+		const base = hostFileOf(plugin.app, controller);
 		if (!base) return;
 		const refs = plugin.registry.references(controller) ?? [];
 		const menu = new Menu();

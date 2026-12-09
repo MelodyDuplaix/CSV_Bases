@@ -100,7 +100,10 @@ Bases stocke `{ file, start: copie(fm), end: fm }` et, à l'annulation, n'appliq
 
 ### 5. Bouton de barre d'outils (`toolbar.ts`)
 
-Aucune API. On injecte `div.bases-toolbar-item.csv-bases-toolbar-item` dans `controller.viewHeaderEl .bases-toolbar`, avant `.bases-toolbar-new-item-menu`. Pour suivre le thème, on **copie à l'exécution les classes** du premier bouton voisin (sans `is-active`/`has-active-menu`). Mis à jour à chaque `setQuery`/`runQuery`. Masqué pour les bases sans fichier `.base` (blocs ```` ```base ````). Le changement de source sur une base ouverte passe par `query.unrecognizedData.csv = …; query.save()` (sérialiseur de Bases). Sinon, on passe par `parseYaml`/`stringifyYaml` sur le fichier.
+Aucune API. On injecte `div.bases-toolbar-item.csv-bases-toolbar-item` dans `controller.viewHeaderEl .bases-toolbar`, avant `.bases-toolbar-new-item-menu`. Pour suivre le thème, on **copie à l'exécution les classes** du premier bouton voisin (sans `is-active`/`has-active-menu`). Mis à jour à chaque `setQuery`/`runQuery`. Le fichier hôte vient de `hostFileOf` : le `.base` (vue ou `![[x.base]]`), sinon, pour un bloc ```` ```base ```` intégré (`query.file` vide), la note `controller.currentFile`. Changement de source :
+- `.base` ouvert : `query.unrecognizedData.csv = …; query.save()` (sérialiseur de Bases) ; sinon `parseYaml`/`stringifyYaml` sur le fichier ;
+- bloc intégré : `setInlineSources` réécrit le bloc par `vault.process` (`scanMarkdown(text, 'base')` + `setCsvKey`, qui ne touche que la clé `csv:`). Le bloc visé est celui dont `csv:` vaut les références actuelles, ou le seul bloc base de la note. On n'utilise pas `query.save()` : pour un bloc, Bases appelle `ctx.replaceCode()`, qui ne fait rien en mode lecture.
+- ⚠️ `controller.sourcePath` est un getter : `currentFile.path`, et pour une vue `.base` `currentFile` suit le fichier **actif** (pour `this`). Pour l'hôte, utiliser `query.file` puis `currentFile`.
 
 ## Internes de Bases (Obsidian 1.16.0)
 
@@ -180,6 +183,7 @@ Autres faits utiles :
 ## Pistes / TODO
 
 - Renommage : traiter aussi les blocs ```` ```base ```` intégrés dans les notes.
+- Bloc ```` ```base ```` dans un callout (`> `) : non repéré par `scanMarkdown`.
 - `csvOptions` vraiment par base (aujourd'hui par source), ce qui demanderait des `VirtualFile` par couple base/source.
 - Limiter l'exposition des colonnes aux menus de Bases (aujourd'hui elles apparaissent aussi dans « Toutes les propriétés »).
 - Performances sur de gros CSV (milliers de lignes) : `vf.stat` partagé, construction des lignes à la volée.

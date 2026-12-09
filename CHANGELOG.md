@@ -1,6 +1,7 @@
 # Changelog
 
 ## Non publié
+- Bouton « Source CSV » aussi sur les blocs ```` ```base ```` intégrés dans une note : la clé `csv:` est réécrite dans le bloc.
 - Formulaire d'une ligne : éditeurs natifs du panneau Propriétés (date, date et heure, liste, case à cocher, nombre, texte avec liens), suggestion des valeurs de la colonne, icône de type par champ. Ses modifications rejoignent l'historique Ctrl+Z de la vue.
 - Écriture fidèle : seules les cellules modifiées sont réécrites ; zéros initiaux et grands identifiants restent du texte.
 - Sans identifiant unique, l'écriture est refusée si la ligne a changé dans le fichier depuis son chargement.

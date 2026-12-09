@@ -36,3 +36,30 @@ export function referencesOf(raw: unknown): string[] {
 	const list = Array.isArray(raw) ? raw : [raw];
 	return list.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map(x => x.trim());
 }
+
+function yamlString(value: string): string {
+	return JSON.stringify(value);
+}
+
+export function setCsvKey(yaml: string, value: string | string[] | null): string {
+	const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
+	const lines = yaml.split(/\r?\n/);
+	const out: string[] = [];
+	let skipping = false;
+	for (const line of lines) {
+		if (skipping) {
+			if (/^(\s|-)/.test(line) && line.trim() !== '') continue;
+			skipping = false;
+		}
+		if (/^csv\s*:/.test(line)) {
+			skipping = true;
+			continue;
+		}
+		out.push(line);
+	}
+	if (value === null) return out.join(eol);
+	const entry = Array.isArray(value)
+		? ['csv:', ...value.map(v => '  - ' + yamlString(v))]
+		: ['csv: ' + yamlString(value)];
+	return [...entry, ...out].join(eol);
+}

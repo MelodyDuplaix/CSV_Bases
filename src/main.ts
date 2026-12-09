@@ -1,6 +1,6 @@
 import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { CsvOptions, headerNames, readTable, rowKeys } from './csv';
-import { MarkdownScan, newBlockId, scanMarkdown } from './markdown';
+import { MarkdownScan, blockContent, newBlockId, replaceBlockContent, scanMarkdown } from './markdown';
 import {
 	BasesContext,
 	InternalQueryController,
@@ -18,7 +18,7 @@ import {
 import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchValueSuggestions, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
-import { matchesPath, referencesOf, replaceReference, splitReference } from './links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from './links';
 import { ToolbarButtons } from './toolbar';
 import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
 
@@ -299,7 +299,10 @@ export default class CsvBasesPlugin extends Plugin {
 	async setSources(base: TFile, links: string[] | null, controller: InternalQueryController | null): Promise<void> {
 		const value = !links || links.length === 0 ? null : links.length === 1 ? links[0] : links;
 		const query = controller?.query;
-		if (query && query.file === base && typeof query.save === 'function') {
+		if (base.extension === 'md') {
+			const previous = controller ? this.registry.references(controller) ?? [] : [];
+			if (!(await this.setInlineSources(base, value, previous))) return;
+		} else if (query && query.file === base && typeof query.save === 'function') {
 			if (value === null) delete query.unrecognizedData.csv;
 			else query.unrecognizedData.csv = value;
 			query.save();
@@ -312,6 +315,38 @@ export default class CsvBasesPlugin extends Plugin {
 			});
 		}
 		this.notice(value === null ? 'source retirée.' : `source : ${Array.isArray(value) ? value.join(', ') : value}`);
+	}
+
+	private async setInlineSources(note: TFile, value: string | string[] | null, previous: string[]): Promise<boolean> {
+		let status = 'none' as 'ok' | 'none' | 'ambiguous';
+		await this.app.vault.process(note, text => {
+			const scan = scanMarkdown(text, 'base');
+			const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+			const refsOf = (i: number) => {
+				try {
+					return referencesOf((parseYaml(blockContent(scan, scan.blocks[i])) as Record<string, unknown> | null)?.csv);
+				} catch {
+					return null;
+				}
+			};
+			let candidates = scan.blocks.map((_, i) => i).filter(i => {
+				const refs = refsOf(i);
+				return refs !== null && same(refs, previous);
+			});
+			if (candidates.length !== 1 && scan.blocks.length === 1) candidates = [0];
+			if (candidates.length !== 1) {
+				status = candidates.length ? 'ambiguous' : 'none';
+				return text;
+			}
+			const block = scan.blocks[candidates[0]];
+			status = 'ok';
+			return replaceBlockContent(scan, block, setCsvKey(blockContent(scan, block), value));
+		});
+		if (status === 'ok') return true;
+		this.notice(status === 'ambiguous'
+			? `plusieurs blocs base de ${note.basename} ont la même source : modifiez la clé csv: à la main.`
+			: `bloc base introuvable dans ${note.basename} (un bloc dans un callout n'est pas pris en charge).`);
+		return false;
 	}
 
 	private async createBaseFromItem(item: SourceItem): Promise<void> {

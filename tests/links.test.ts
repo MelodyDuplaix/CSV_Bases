@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesPath, referencesOf, replaceReference, splitReference } from '../src/links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from '../src/links';
 import { optionsKey, parseSourceOptions } from '../src/options';
 
 describe('références csv:', () => {
@@ -58,5 +58,27 @@ describe('csvOptions', () => {
 		const a = parseSourceOptions({ types: { a: 'text', b: 'list' } }).options;
 		const b = parseSourceOptions({ types: { b: 'list', a: 'text' } }).options;
 		expect(optionsKey(a)).toBe(optionsKey(b));
+	});
+});
+
+describe('setCsvKey', () => {
+	const YAML = 'csv: "valise.csv"\ncsvOptions:\n  types:\n    tags: list\nviews:\n  - type: table';
+
+	it('remplace la valeur existante sans toucher au reste', () => {
+		expect(setCsvKey(YAML, '[[valise.csv]]')).toBe('csv: "[[valise.csv]]"\ncsvOptions:\n  types:\n    tags: list\nviews:\n  - type: table');
+	});
+
+	it('remplace une liste par une liste', () => {
+		const list = 'views: []\ncsv:\n  - "[[a.csv]]"\n  - "[[b.csv]]"\nformulas: {}';
+		expect(setCsvKey(list, ['[[a.csv]]', '[[c.csv]]'])).toBe('csv:\n  - "[[a.csv]]"\n  - "[[c.csv]]"\nviews: []\nformulas: {}');
+	});
+
+	it('ajoute ou retire la clé', () => {
+		expect(setCsvKey('views: []', '[[a.csv]]')).toBe('csv: "[[a.csv]]"\nviews: []');
+		expect(setCsvKey(YAML, null)).toBe('csvOptions:\n  types:\n    tags: list\nviews:\n  - type: table');
+	});
+
+	it('ne confond pas csvOptions avec csv', () => {
+		expect(setCsvKey('csvOptions:\n  id: x', 'a.csv')).toBe('csv: "a.csv"\ncsvOptions:\n  id: x');
 	});
 });

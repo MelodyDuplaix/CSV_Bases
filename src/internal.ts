@@ -33,6 +33,7 @@ export interface InternalQueryController extends Component {
 	newItemMenu?: NewItemMenu;
 	readonly sourcePath: string;
 	_loaded: boolean;
+	currentFile?: TFile | null;
 	csvBasesKey?: string | null;
 	csvBasesProblems?: string[];
 	view?: unknown;
@@ -169,6 +170,14 @@ export function controllerOfLeaf(leaf: WorkspaceLeaf): InternalQueryController |
 export function isExtensionRegistered(app: App, ext: string): boolean {
 	const registry = (app as unknown as { viewRegistry?: { isExtensionRegistered(e: string): boolean } }).viewRegistry;
 	return !!registry && registry.isExtensionRegistered(ext);
+}
+
+export function hostFileOf(app: App, controller: InternalQueryController): TFile | null {
+	const base = baseFileOf(app, controller);
+	if (base) return base;
+	const current = controller.currentFile;
+	if (controller.query && !controller.query.file && current instanceof TFile && current.extension === 'md') return current;
+	return null;
 }
 
 export function baseFileOf(app: App, controller: InternalQueryController): TFile | null {
