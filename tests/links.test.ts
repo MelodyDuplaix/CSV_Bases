@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { matchesPath, referencesOf, replaceReference, splitReference } from '../src/links';
+import { optionsKey, parseSourceOptions } from '../src/options';
+
+describe('références csv:', () => {
+	it('découpe un lien ou un chemin', () => {
+		expect(splitReference('[[livres.csv]]')).toEqual({ linkpath: 'livres.csv', subpath: '', wiki: true });
+		expect(splitReference('[[Notes/Lectures#^films|Films]]')).toEqual({ linkpath: 'Notes/Lectures', subpath: '^films', wiki: true });
+		expect(splitReference('Dossier/livres.csv')).toEqual({ linkpath: 'Dossier/livres.csv', subpath: '', wiki: false });
+		expect(splitReference('Ma note#Section')).toEqual({ linkpath: 'Ma note', subpath: 'Section', wiki: false });
+	});
+
+	it('reconnaît l\'ancien chemin d\'un fichier', () => {
+		expect(matchesPath('livres.csv', 'Data/livres.csv')).toBe(true);
+		expect(matchesPath('Data/livres.csv', 'Data/livres.csv')).toBe(true);
+		expect(matchesPath('Lectures', 'Notes/Lectures.md')).toBe(true);
+		expect(matchesPath('vres.csv', 'Data/livres.csv')).toBe(false);
+		expect(matchesPath('autres.csv', 'Data/livres.csv')).toBe(false);
+	});
+
+	it('remplace une référence sans toucher au reste', () => {
+		const yaml = 'csv: "[[livres.csv]]"\nfilters:\n  and:\n    - titre != "[[livres.csv]] bis"\n';
+		expect(replaceReference(yaml, '[[livres.csv]]', '[[Data/livres-2.csv]]'))
+			.toBe('csv: "[[Data/livres-2.csv]]"\nfilters:\n  and:\n    - titre != "[[livres.csv]] bis"\n');
+		expect(replaceReference('csv: Data/livres.csv\nviews: []', 'Data/livres.csv', 'Archives/livres.csv'))
+			.toBe('csv: Archives/livres.csv\nviews: []');
+		expect(replaceReference('csv:\n  - "[[a.csv]]"\n  - "[[b.csv]]"', '[[b.csv]]', '[[c.csv]]'))
+			.toBe('csv:\n  - "[[a.csv]]"\n  - "[[c.csv]]"');
+		expect(replaceReference('csv: autres-livres.csv', 'livres.csv', 'x.csv')).toBe('csv: autres-livres.csv');
+	});
+
+	it('lit une ou plusieurs références', () => {
+		expect(referencesOf('[[a.csv]]')).toEqual(['[[a.csv]]']);
+		expect(referencesOf([' a.csv ', '', 3, 'b.csv'])).toEqual(['a.csv', 'b.csv']);
+		expect(referencesOf(null)).toEqual([]);
+	});
+});
+
+describe('csvOptions', () => {
+	it('sans clé, rien n\'est déclaré', () => {
+		expect(parseSourceOptions(undefined).declared).toBe(false);
+	});
+
+	it('lit l\'identifiant, le séparateur et les types', () => {
+		const p = parseSourceOptions({ id: 'isbn', listSeparator: ' | ', types: { Genres: 'liste', Lu: 'date' } });
+		expect(p.declared).toBe(true);
+		expect(p.warnings).toEqual([]);
+		expect(p.options).toEqual({ id: 'isbn', listSeparator: ' | ', types: { genres: 'list', lu: 'date' } });
+	});
+
+	it('signale les valeurs invalides', () => {
+		const p = parseSourceOptions({ id: 3, types: { a: 'couleur' } });
+		expect(p.warnings).toHaveLength(2);
+		expect(parseSourceOptions('texte').warnings).toHaveLength(1);
+	});
+
+	it('donne la même clé quel que soit l\'ordre des types', () => {
+		const a = parseSourceOptions({ types: { a: 'text', b: 'list' } }).options;
+		const b = parseSourceOptions({ types: { b: 'list', a: 'text' } }).options;
+		expect(optionsKey(a)).toBe(optionsKey(b));
+	});
+});
