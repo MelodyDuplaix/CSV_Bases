@@ -6,8 +6,10 @@ import {
 	InternalQueryController,
 	NewItemCallback,
 	VirtualFile,
+	Transaction,
 	controllerOfLeaf,
 	createEntry,
+	transactionOf,
 	isExtensionRegistered,
 	availablePath,
 	isVirtual,
@@ -162,6 +164,21 @@ export default class CsvBasesPlugin extends Plugin {
 		controller.requestNotifyView();
 	}
 
+	private controllerOf(vf: VirtualFile): InternalQueryController | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const candidates = [leaf ? controllerOfLeaf(leaf) : null, ...this.controllers];
+		for (const c of candidates) {
+			if (!c || !c._loaded || !c.results) continue;
+			for (const k of c.results.keys()) if (k.path === vf.path) return c;
+		}
+		return null;
+	}
+
+	transactionFor(vf: VirtualFile): Transaction | null {
+		const c = this.controllerOf(vf);
+		return c ? transactionOf(c) : null;
+	}
+
 	private async updateBaseReferences(file: TAbstractFile, oldPath: string): Promise<void> {
 		if (!(file instanceof TFile) || (file.extension !== 'csv' && file.extension !== 'md')) return;
 		let updated = 0;
@@ -205,7 +222,7 @@ export default class CsvBasesPlugin extends Plugin {
 				return Promise.resolve();
 			}
 		}
-		new RowModal(this, vf).open();
+		new RowModal(this, vf, this.transactionFor(vf)).open();
 		return Promise.resolve();
 	}
 

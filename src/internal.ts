@@ -35,11 +35,26 @@ export interface InternalQueryController extends Component {
 	_loaded: boolean;
 	csvBasesKey?: string | null;
 	csvBasesProblems?: string[];
+	view?: unknown;
 	setQuery(query: BasesQuery | Error): void;
 	runQuery(ctx: BasesContext): void;
 	addResult(file: TFile, entry: BasesEntry): void;
 	update(): void;
 	requestNotifyView(): void;
+}
+
+export interface TransactionChange {
+	file: TFile;
+	start: Frontmatter;
+	end: Frontmatter;
+}
+
+export type Transaction = (record: (changes: TransactionChange[]) => Promise<void>) => Promise<void>;
+
+export function transactionOf(controller: InternalQueryController): Transaction | null {
+	const view = controller.view as { createTransaction?: Transaction } | null | undefined;
+	if (!view || typeof view.createTransaction !== 'function') return null;
+	return record => view.createTransaction!.call(view, record);
 }
 
 export interface PropertyInfo {

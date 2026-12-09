@@ -1,6 +1,6 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TextComponent, setIcon } from 'obsidian';
 import { ColumnType, CsvOptions, Frontmatter, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
-import { PropertyWidgetComponent, VirtualFile, assignedWidget, propertyWidget } from '../internal';
+import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, propertyWidget } from '../internal';
 import type { SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
 
@@ -32,7 +32,7 @@ export class RowModal extends Modal {
 
 	private opts!: CsvOptions;
 
-	constructor(private plugin: CsvBasesPlugin, private vf: VirtualFile) {
+	constructor(private plugin: CsvBasesPlugin, private vf: VirtualFile, private transaction: Transaction | null) {
 		super(plugin.app);
 	}
 
@@ -190,7 +190,18 @@ export class RowModal extends Modal {
 			for (const f of this.fields) fm[findKey(fm, f.name) ?? f.name] = f.value;
 		};
 		try {
-			await this.plugin.registry.writeRow(this.vf, apply, true);
+			const { registry } = this.plugin;
+			if (this.transaction) {
+				await this.transaction(async changes => {
+					await registry.writeRow(this.vf, fm => {
+						const start = JSON.parse(JSON.stringify(fm)) as Frontmatter;
+						apply(fm);
+						changes.push({ file: this.vf, start, end: fm });
+					}, true);
+				});
+			} else {
+				await registry.writeRow(this.vf, apply, true);
+			}
 			this.close();
 		} catch (e) {
 			console.error('[csv-bases]', e);
