@@ -6,9 +6,10 @@ Mémoire technique pour reprendre le travail sur ce plugin. À lire en entier av
 
 Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
 
-- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. Types `obsidian` utilisés pour vérifier le code : 1.16.0.
+- Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.10.0 (API Bases), mais seule la 1.16 a été testée. Types `obsidian` utilisés pour vérifier le code : 1.16.0.
 - Auteure : Melody. L'interface et la doc sont **en français**.
-- Statut : prototype fonctionnel, testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Statut : publié en 0.1.0 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans le README).
 
 ## Conventions du projet
 

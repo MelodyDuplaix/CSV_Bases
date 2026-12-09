@@ -1,6 +1,6 @@
 {
 	"name": "csv-bases",
-	"version": "0.7.0",
+	"version": "0.1.0",
 	"description": "Plugin Obsidian : un CSV (fichier ou bloc de code) comme source de données d'une base.",
 	"main": "main.js",
 	"scripts": {
