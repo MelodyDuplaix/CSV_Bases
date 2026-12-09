@@ -22,7 +22,7 @@ Chaque ligne du CSV devient une entrée de la base. Elle est donc visible dans *
 
 Le plus simple est de passer par l'une de ces options :
 
-- le bouton **Source CSV** dans la barre d'outils de la base (aussi sur une base intégrée dans une note, bloc ```` ```base ````) ;
+- le bouton **Source CSV** (icône de tableau, à gauche de « Nouveau ») dans la barre d'outils de la base, aussi sur une base intégrée dans une note (bloc ```` ```base ````). Survoler l'icône affiche la source ; elle passe en orange si la source est introuvable ;
 - un clic droit sur le fichier `.base` → **Définir la source CSV…** ;
 - un clic droit sur un fichier `.csv` → **Créer une base à partir de ce CSV** ;
 - dans l'éditeur, un clic droit dans un bloc ```` ```csv ```` → **Créer une base à partir de ce bloc CSV**.

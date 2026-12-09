@@ -25,11 +25,8 @@ export class ToolbarButtons {
 		}
 		const item = existing ?? this.build(toolbar, controller);
 		const button = item.querySelector<HTMLElement>('.csv-bases-toolbar-button');
-		const label = item.querySelector<HTMLElement>('.csv-bases-toolbar-label');
 		const refs = this.plugin.registry.references(controller) ?? [];
-		const text = refs.length === 0 ? 'Source CSV' : refs.length === 1 ? shortName(refs[0]) : `${refs.length} sources CSV`;
 		const problems = controller.csvBasesProblems ?? [];
-		label?.setText(text);
 		button?.toggleClass('is-active', refs.length > 0);
 		button?.toggleClass('csv-bases-has-problem', problems.length > 0);
 		const icon = button?.querySelector<HTMLElement>('.csv-bases-toolbar-icon');
@@ -37,7 +34,9 @@ export class ToolbarButtons {
 			icon.dataset.icon = problems.length ? 'warn' : 'ok';
 			setIcon(icon, problems.length ? 'lucide-alert-triangle' : 'lucide-sheet');
 		}
-		const tip = refs.length ? `Source CSV : ${refs.join(', ')}` : 'Définir une source CSV';
+		const tip = refs.length === 0
+			? 'Définir une source CSV'
+			: `Source CSV : ${refs.map(shortName).join(', ')}`;
 		button?.setAttr('aria-label', problems.length ? `${tip}\n${problems.join('\n')}` : tip);
 	}
 
@@ -52,14 +51,15 @@ export class ToolbarButtons {
 			.split(/\s+/)
 			.filter(c => c && !TRANSIENT_CLASSES.includes(c));
 		const iconCls = refButton?.children[0]?.className || 'text-button-icon';
-		const labelCls = refButton?.children[1]?.className || 'text-button-label';
 
 		const item = toolbar.createDiv({ cls: ['bases-toolbar-item', ITEM_CLASS] });
-		const button = item.createDiv({ cls: [...buttonCls, 'csv-bases-toolbar-button'], attr: { tabindex: '0', role: 'button' } });
+		const button = item.createDiv({
+			cls: [...buttonCls, 'csv-bases-toolbar-button'],
+			attr: { tabindex: '0', role: 'button', 'data-tooltip-position': 'bottom' }
+		});
 		const icon = button.createSpan({ cls: [iconCls, 'csv-bases-toolbar-icon'] });
 		icon.dataset.icon = 'ok';
 		setIcon(icon, 'lucide-sheet');
-		button.createSpan({ cls: [labelCls, 'csv-bases-toolbar-label'] });
 
 		const newItem = toolbar.querySelector<HTMLElement>(':scope > .bases-toolbar-new-item-menu');
 		if (newItem) toolbar.insertBefore(item, newItem);

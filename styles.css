@@ -90,9 +90,10 @@
 	color: var(--text-warning);
 }
 
-.csv-bases-toolbar-label {
-	max-width: 14em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.csv-bases-toolbar-item {
+	flex: 0 0 auto;
+}
+
+.csv-bases-toolbar-button {
+	gap: 0;
 }
