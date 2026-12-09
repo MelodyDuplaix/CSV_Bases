@@ -6,6 +6,7 @@ import {
 	InternalQueryController,
 	NewItemCallback,
 	NewItemMenu,
+	PropertyInfo,
 	isVirtual,
 	metadataCacheValues,
 	metadataTypeManager,
@@ -14,14 +15,15 @@ import {
 import type { Frontmatter } from './csv';
 import type CsvBasesPlugin from './main';
 
-type AnyFn = (...args: any[]) => any;
+type OrigFn = (...args: unknown[]) => unknown;
+type WrappedFn = (...args: never[]) => unknown;
 
 export class Patcher {
 	private restorers: (() => void)[] = [];
 
-	patch(obj: object, name: string, wrap: (orig: AnyFn) => AnyFn): void {
-		const factories: Record<string, (orig: AnyFn) => AnyFn> = { [name]: wrap };
-		this.restorers.push(around(obj as Record<string, AnyFn>, factories));
+	patch(obj: object, name: string, wrap: (orig: OrigFn) => WrappedFn): void {
+		const factories = { [name]: wrap } as unknown as Record<string, (next: OrigFn) => OrigFn>;
+		this.restorers.push(around(obj as Record<string, OrigFn>, factories));
 	}
 
 	restoreAll(): void {
@@ -60,13 +62,14 @@ export function patchQueryController(plugin: CsvBasesPlugin, patcher: Patcher): 
 		} catch (e) {
 			console.error('[csv-bases]', e);
 		}
+		return undefined;
 	});
 }
 
 export function patchPropertyTypes(plugin: CsvBasesPlugin, patcher: Patcher): void {
 	const mtm = metadataTypeManager(plugin.app);
 	patcher.patch(mtm, 'getAllProperties', orig => function (this: typeof mtm) {
-		const all = orig.apply(this, []);
+		const all = orig.apply(this, []) as Record<string, PropertyInfo>;
 		if (!plugin.settings.exposeColumnsAsProperties) return all;
 		const cols = plugin.registry.columns;
 		const extra: typeof all = {};
@@ -84,7 +87,7 @@ export function patchPropertyTypes(plugin: CsvBasesPlugin, patcher: Patcher): vo
 }
 
 export function patchOpening(plugin: CsvBasesPlugin, patcher: Patcher): void {
-	const guardLink = (orig: AnyFn) => function (this: unknown, linktext: unknown, ...rest: unknown[]) {
+	const guardLink = (orig: OrigFn) => function (this: unknown, linktext: unknown, ...rest: unknown[]) {
 		const vf = plugin.registry.resolveVirtual(linktext);
 		if (vf) return plugin.openRow(vf);
 		return orig.apply(this, [linktext, ...rest]);
@@ -123,15 +126,16 @@ export function patchWrites(plugin: CsvBasesPlugin, patcher: Patcher): void {
 }
 
 export function patchNewItemMenu(plugin: CsvBasesPlugin, patcher: Patcher, menu: NewItemMenu): void {
-	patcher.patch(Object.getPrototypeOf(menu), 'open', orig => async function (this: NewItemMenu, name?: unknown, cb?: NewItemCallback) {
+	patcher.patch(Object.getPrototypeOf(menu) as object, 'open', orig => async function (this: NewItemMenu, name?: unknown, cb?: NewItemCallback) {
 		const controller = this.queryController;
 		const sources = controller ? plugin.registry.sourcesFor(controller)?.sources : null;
 		if (!sources) return orig.apply(this, [name, cb]);
 		if (sources.length === 0) {
 			plugin.notice('source CSV introuvable.');
-			return;
+			return undefined;
 		}
 		plugin.openNewRow(sources[0], typeof name === 'string' ? name : '', cb);
+		return undefined;
 	});
 }
 

@@ -1,5 +1,5 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TextComponent, setIcon } from 'obsidian';
-import { ColumnType, CsvOptions, Frontmatter, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
+import { ColumnType, CsvOptions, Frontmatter, cellText, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
 import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, disableInitialFocus, propertyWidget } from '../internal';
 import type { Source, SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
@@ -95,7 +95,7 @@ export class RowModal extends Modal {
 		if (target.kind === 'edit') {
 			buttons.addButton(b => b
 				.setButtonText('Supprimer la ligne')
-				.setWarning()
+				.setDestructive()
 				.onClick(() => {
 					this.close();
 					void plugin.requestRowDeletion(target.vf);
@@ -124,7 +124,7 @@ export class RowModal extends Modal {
 
 	private initialValue(value: unknown, widget: string): unknown {
 		if (isListWidget(widget)) return splitList(value, this.opts.listSeparator);
-		if ((widget === 'date' || widget === 'datetime') && value !== null) return String(value);
+		if ((widget === 'date' || widget === 'datetime') && value !== null) return cellText(value);
 		return value;
 	}
 
@@ -175,7 +175,7 @@ export class RowModal extends Modal {
 			field.inputEl = input;
 		} else {
 			const input = valueEl.createEl('input', { type: 'text', cls: 'csv-bases-field-input' });
-			input.value = Array.isArray(value) ? value.join(this.opts.listSeparator) : value === null ? '' : String(value);
+			input.value = Array.isArray(value) ? value.map(cellText).join(this.opts.listSeparator) : cellText(value);
 			if (widget === 'number') input.inputMode = 'decimal';
 			if (placeholder) input.placeholder = placeholder;
 			input.addEventListener('input', () => {
@@ -211,7 +211,7 @@ export class RowModal extends Modal {
 		if (this.saving) return;
 		this.saving = true;
 		const active = this.contentEl.doc.activeElement;
-		if (active instanceof HTMLElement && this.contentEl.contains(active)) active.blur();
+		if (active && 'blur' in active && this.contentEl.contains(active)) (active as HTMLElement).blur();
 		const apply = (fm: Frontmatter): void => {
 			for (const f of this.fields) fm[findKey(fm, f.name) ?? f.name] = f.value;
 		};
@@ -220,7 +220,7 @@ export class RowModal extends Modal {
 			const { registry } = this.plugin;
 			if (target.kind === 'new') {
 				const keyField = this.fields.find(f => f.name === this.keyColumn);
-				const name = keyField?.value === null || keyField?.value === undefined ? '' : String(keyField.value);
+				const name = cellText(keyField?.value);
 				await this.plugin.addRow(target.source, name, fm => {
 					for (const f of this.fields) if (f !== keyField && f.value !== null) fm[f.name] = f.value;
 				});
@@ -261,7 +261,7 @@ export class ConfirmModal extends Modal {
 		contentEl.createEl('p', { text: this.message });
 		new Setting(contentEl)
 			.addButton(b => b.setButtonText('Annuler').onClick(() => this.close()))
-			.addButton(b => b.setButtonText('Supprimer').setWarning().onClick(async () => {
+			.addButton(b => b.setButtonText('Supprimer').setDestructive().onClick(async () => {
 				this.close();
 				await this.onConfirm();
 			}));
