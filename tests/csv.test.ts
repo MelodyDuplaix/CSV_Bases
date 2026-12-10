@@ -118,6 +118,22 @@ describe('fidélité des écritures', () => {
 		expect(typed('-12')).toBe(-12);
 	});
 
+	it('garde les cellules au-delà de l\'en-tête', () => {
+		const t = readTable('a,b\n1,2,extra\n');
+		const before = rowToFrontmatter(headerNames(t.rows[0]), t.rows[1]);
+		applyRowChanges(t, 1, before, { ...before, a: 5 });
+		expect(t.rows[1]).toEqual(['5', '2', 'extra']);
+	});
+
+	it('distingue les colonnes de même nom', () => {
+		expect(headerNames(['titre', 'Titre', '', 'titre'])).toEqual(['titre', 'Titre 2', 'col3', 'titre 3']);
+		const t = readTable('titre,titre\nA,B\n');
+		const fm = rowToFrontmatter(headerNames(t.rows[0]), t.rows[1]);
+		expect(fm).toEqual({ titre: 'A', 'titre 2': 'B' });
+		applyRowChanges(t, 1, fm, { ...fm, 'titre 2': 'C' });
+		expect(t.rows[1]).toEqual(['A', 'C']);
+	});
+
 	it('ne touche pas aux cellules qui n\'ont pas changé', () => {
 		const { t } = edit(fm => {
 			fm.titre = 'Dune (poche)';

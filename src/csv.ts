@@ -124,7 +124,15 @@ export function writeTable(t: CsvTable): string {
 }
 
 export function headerNames(row: string[]): string[] {
-	return row.map((h, i) => h.trim() || `col${i + 1}`);
+	const seen = new Set<string>();
+	return row.map((h, i) => {
+		const base = h.trim() || `col${i + 1}`;
+		let name = base;
+		let n = 2;
+		while (seen.has(name.toLowerCase())) name = `${base} ${n++}`;
+		seen.add(name.toLowerCase());
+		return name;
+	});
 }
 
 export function columnType(value: unknown): ColumnType | null {
@@ -277,12 +285,13 @@ export function applyRowChanges(
 	const result = addMissingColumns(t, after, allowNew);
 	const names = headerNames(t.rows[0]);
 	const old = t.rows[index] ?? [];
-	t.rows[index] = names.map((n, j) => {
+	const cells = names.map((n, j) => {
 		const raw = old[j] ?? '';
 		if (valueOf(before, n) === valueOf(after, n)) return raw;
 		const k = findKey(after, n);
 		return formatValue(k === undefined ? null : after[k], t, opts);
 	});
+	t.rows[index] = cells.concat(old.slice(names.length));
 	return result;
 }
 
