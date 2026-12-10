@@ -287,7 +287,8 @@ export class SourceSuggestModal extends FuzzySuggestModal<SourceItem> {
 		if (item.kind === 'file') return item.file.path;
 		const where = item.heading ? ` › ${item.heading}` : '';
 		const id = item.id ? ` ^${item.id}` : '';
-		return `${item.file.path}${where} › ${t('source.blockNumber', { n: (item.index ?? 0) + 1 })}${id}`;
+		const kind = item.format === 'table' ? 'source.tableNumber' : 'source.blockNumber';
+		return `${item.file.path}${where} › ${t(kind, { n: (item.index ?? 0) + 1 })}${id}`;
 	}
 
 	onChooseItem(item: SourceItem): void {

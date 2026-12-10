@@ -1,6 +1,7 @@
 import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce, getLanguage, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { CsvOptions, Frontmatter, headerNames, readTable, rowKeys } from './csv';
-import { MarkdownScan, blockContent, newBlockId, replaceBlockContent, scanMarkdown } from './markdown';
+import { CsvBlock, MarkdownScan, blockContent, newBlockId, replaceBlockContent, resolveBlock, scanMarkdown } from './markdown';
+import { quotePrefix, readMarkdownTable } from './table';
 import {
 	BasesContext,
 	InternalQueryController,
@@ -367,7 +368,26 @@ export default class CsvBasesPlugin extends Plugin {
 	private async createBaseFromItem(item: SourceItem): Promise<void> {
 		const selector = await this.registry.selectorFor(item);
 		const src = await this.registry.sourceForItem(item, selector);
-		await this.createBase(item.file, selector, src?.header ?? [], src?.keyed ?? true);
+		const header = src?.header ?? [];
+		await this.createBase(item.file, selector, ['file.name', ...(src?.keyed ?? true ? header.slice(1) : header)]);
+	}
+
+	private async createBaseFromEditorTable(editor: Editor, file: TFile, scan: MarkdownScan, table: CsvBlock): Promise<void> {
+		const heading = table.headings[table.headings.length - 1];
+		let selector = table.id ? '^' + table.id : null;
+		for (const candidate of heading ? [heading, ''] : ['']) {
+			if (selector === null && resolveBlock(scan, candidate)?.block === table) selector = candidate;
+		}
+		if (selector === null) {
+			const id = newBlockId();
+			const prefix = quotePrefix(scan.lines[table.start]);
+			editor.replaceRange(scan.eol + prefix.trimEnd() + scan.eol + prefix + '^' + id, { line: table.end, ch: editor.getLine(table.end).length });
+			selector = '^' + id;
+		}
+		const t = readMarkdownTable(scan.lines, table);
+		const header = headerNames(t.rows[0]);
+		const { keyed } = rowKeys(t.rows.slice(1));
+		await this.createBase(file, selector, ['file.name', ...(keyed ? header.slice(1) : header)]);
 	}
 
 	private async createBaseFromEditorBlock(editor: Editor, file: TFile, scan: MarkdownScan, index: number): Promise<void> {
@@ -382,17 +402,16 @@ export default class CsvBasesPlugin extends Plugin {
 		const t = readTable(scan.lines.slice(block.start + 1, block.end).join('\n'));
 		const header = t.rows.length ? headerNames(t.rows[0]) : [];
 		const { keyed } = rowKeys(t.rows.slice(1));
-		await this.createBase(file, selector, header, keyed);
+		await this.createBase(file, selector, ['file.name', ...(keyed ? header.slice(1) : header)]);
 	}
 
-	private async createBase(file: TFile, selector: string, header: string[], keyed: boolean): Promise<void> {
+	private async createBase(file: TFile, selector: string, order: string[]): Promise<void> {
 		const folder = file.parent?.path ?? '';
 		const name = file.extension === 'csv' ? file.basename : `${file.basename} - CSV`;
 		const path = availablePath(this.app, normalizePath(`${folder}/${name}`), 'base');
-		const columns = keyed ? header.slice(1) : header;
 		const data = {
 			csv: this.registry.linkFor(file, selector, path),
-			views: [{ type: 'table', name: t('base.tableView'), order: ['file.name', ...columns] }]
+			views: [{ type: 'table', name: t('base.tableView'), order }]
 		};
 		const base = await this.app.vault.create(path, stringifyYaml(data));
 		await this.app.workspace.getLeaf(false).openFile(base);
@@ -482,12 +501,21 @@ export default class CsvBasesPlugin extends Plugin {
 			const scan = scanMarkdown(editor.getValue());
 			const line = editor.getCursor().line;
 			const index = scan.blocks.findIndex(b => line >= b.start && line <= b.end);
-			if (index < 0) return;
-			menu.addItem(item => item
-				.setSection('action')
-				.setTitle(t('menu.createFromBlock'))
-				.setIcon('lucide-layout-list')
-				.onClick(() => void this.createBaseFromEditorBlock(editor, file, scan, index)));
+			if (index >= 0) {
+				menu.addItem(item => item
+					.setSection('action')
+					.setTitle(t('menu.createFromBlock'))
+					.setIcon('lucide-layout-list')
+					.onClick(() => void this.createBaseFromEditorBlock(editor, file, scan, index)));
+			}
+			const table = scan.tables.find(b => line >= b.start && line <= b.end);
+			if (table) {
+				menu.addItem(item => item
+					.setSection('action')
+					.setTitle(t('menu.createFromTable'))
+					.setIcon('lucide-layout-list')
+					.onClick(() => void this.createBaseFromEditorTable(editor, file, scan, table)));
+			}
 		}));
 	}
 }

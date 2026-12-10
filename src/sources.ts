@@ -24,10 +24,11 @@ import {
 import {
 	CsvBlock,
 	blockContent,
-	findBlock,
 	insertBlockId,
+	insertTrailingId,
 	newBlockId,
 	replaceBlockContent,
+	resolveBlock,
 	scanMarkdown
 } from './markdown';
 import {
@@ -39,10 +40,12 @@ import {
 	createVirtualFolder
 } from './internal';
 import { referencesOf, splitReference } from './links';
+import { markdownTableSource } from './table';
 import { t as tr } from './i18n';
 import { NO_OPTIONS, ParsedOptions, SourceOptions, optionsKey, parseSourceOptions } from './options';
 
 export type SourceKind = 'file' | 'block';
+export type SourceFormat = 'csv' | 'table';
 
 export interface SourceMeta {
 	id: string;
@@ -53,6 +56,7 @@ export interface SourceMeta {
 }
 
 export interface Source extends SourceMeta {
+	format: SourceFormat;
 	header: string[];
 	columns: PropertyInfo[];
 	delimiter: string;
@@ -65,6 +69,7 @@ export interface Source extends SourceMeta {
 
 export interface SourceItem {
 	kind: SourceKind;
+	format?: SourceFormat;
 	file: TFile;
 	index?: number;
 	id?: string | null;
@@ -78,8 +83,9 @@ export interface Resolved {
 }
 
 interface Extracted {
-	csv: string;
-	replace(csv: string): string;
+	format: SourceFormat;
+	table: CsvTable;
+	replace(t: CsvTable): string;
 }
 
 interface Request {
@@ -195,9 +201,9 @@ export class SourceRegistry {
 		return [...out].sort((a, b) => a.localeCompare(b));
 	}
 
-	private buildSource(meta: SourceMeta, csvText: string, options: SourceOptions, from: string | null): Source | null {
+	private buildSource(meta: SourceMeta, ex: Extracted, options: SourceOptions, from: string | null): Source | null {
 		this.dropSource(meta.id);
-		const t = readTable(csvText);
+		const t = ex.table;
 		if (t.rows.length === 0) return null;
 		const opts = this.csvOptionsOf({ options });
 		const header = headerNames(t.rows[0]);
@@ -229,7 +235,7 @@ export class SourceRegistry {
 			const forced = typeOf(opts, h);
 			return { name: h, widget: forced ? widgetOfType(forced) : widgetFor(files.map(vf => vf.csvBases.row[h])) };
 		});
-		const src: Source = { ...meta, header, columns, delimiter: t.delimiter, keyed, keyIndex, files, options, optionsFrom: from };
+		const src: Source = { ...meta, format: ex.format, header, columns, delimiter: t.delimiter, keyed, keyIndex, files, options, optionsFrom: from };
 		this.sources.set(meta.id, src);
 		for (const vf of files) this.byPath.set(vf.path, vf);
 		return src;
@@ -254,7 +260,7 @@ export class SourceRegistry {
 			this.watched.get(file.path)!.add(meta.id);
 		}
 		const ex = this.extract(meta, await this.app.vault.cachedRead(file));
-		const src = ex ? this.buildSource(meta, ex.csv, options, from) : null;
+		const src = ex ? this.buildSource(meta, ex, options, from) : null;
 		if (!src) {
 			this.dropSource(meta.id);
 			this.missing.add(meta.id);
@@ -393,14 +399,20 @@ export class SourceRegistry {
 	}
 
 	private extract(src: SourceMeta, text: string): Extracted | null {
-		if (src.kind === 'file') return { csv: text, replace: csv => csv };
+		if (src.kind === 'file') return { format: 'csv', table: readTable(text), replace: writeTable };
 		const scan = scanMarkdown(text);
-		const block = findBlock(scan, src.selector);
-		if (!block) return null;
-		return {
-			csv: blockContent(scan, block),
-			replace: csv => replaceBlockContent(scan, block, csv)
-		};
+		const found = resolveBlock(scan, src.selector);
+		if (!found) return null;
+		const { kind, block } = found;
+		if (kind === 'blocks') {
+			return {
+				format: 'csv',
+				table: readTable(blockContent(scan, block)),
+				replace: t => replaceBlockContent(scan, block, writeTable(t))
+			};
+		}
+		const ts = markdownTableSource(scan, block);
+		return { format: 'table', table: ts.table, replace: t => ts.write(t) };
 	}
 
 	private async edit(src: Source, change: (t: CsvTable) => void): Promise<void> {
@@ -411,7 +423,7 @@ export class SourceRegistry {
 				error = new Error(tr('error.blockNotFound'));
 				return text;
 			}
-			const t = readTable(ex.csv);
+			const t = ex.table;
 			if (t.rows.length === 0) {
 				error = new Error(tr('error.emptyCsv'));
 				return text;
@@ -422,7 +434,7 @@ export class SourceRegistry {
 				error = e instanceof Error ? e : new Error(String(e));
 				return text;
 			}
-			return ex.replace(writeTable(t));
+			return ex.replace(t);
 		});
 		const failure = error as Error | null;
 		if (failure) {
@@ -544,15 +556,19 @@ export class SourceRegistry {
 		}
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const cache = this.app.metadataCache.getFileCache(file);
-			if (!cache?.sections?.some(s => s.type === 'code')) continue;
+			const sections = cache?.sections ?? [];
+			if (!sections.some(s => s.type === 'code' || s.type === 'table' || s.type === 'callout' || s.type === 'blockquote')) continue;
 			const scan = scanMarkdown(await this.app.vault.cachedRead(file));
-			scan.blocks.forEach((b: CsvBlock, index: number) => items.push({
+			const push = (format: SourceFormat) => (b: CsvBlock, index: number) => items.push({
 				kind: 'block',
+				format,
 				file,
 				index,
 				id: b.id,
 				heading: b.headings[b.headings.length - 1] ?? null
-			}));
+			});
+			scan.blocks.forEach(push('csv'));
+			scan.tables.forEach(push('table'));
 		}
 		return items;
 	}
@@ -560,6 +576,7 @@ export class SourceRegistry {
 	async selectorFor(item: SourceItem): Promise<string> {
 		if (item.kind === 'file') return '';
 		if (item.selector !== undefined) return item.selector;
+		if (item.format === 'table') return this.tableSelector(item);
 		if (item.id) return '^' + item.id;
 		if (item.index === 0) return '';
 		let id = null as string | null;
@@ -576,6 +593,31 @@ export class SourceRegistry {
 		});
 		if (!id) throw new Error(tr('error.blockNotFound'));
 		return '^' + id;
+	}
+
+	private async tableSelector(item: SourceItem): Promise<string> {
+		let selector = null as string | null;
+		await this.app.vault.process(item.file, text => {
+			const scan = scanMarkdown(text);
+			const table = scan.tables[item.index ?? -1];
+			if (!table) return text;
+			if (table.id) {
+				selector = '^' + table.id;
+				return text;
+			}
+			const heading = table.headings[table.headings.length - 1];
+			for (const candidate of heading ? [heading, ''] : ['']) {
+				if (resolveBlock(scan, candidate)?.block === table) {
+					selector = candidate;
+					return text;
+				}
+			}
+			const id = newBlockId();
+			selector = '^' + id;
+			return insertTrailingId(scan, table, id);
+		});
+		if (selector === null) throw new Error(tr('error.blockNotFound'));
+		return selector;
 	}
 
 	linkFor(file: TFile, selector: string, fromPath: string): string {
