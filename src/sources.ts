@@ -277,9 +277,15 @@ export class SourceRegistry {
 			if (!req) return false;
 			await this.load(file, '', req.options, req.from);
 		} else if (file.extension === 'md' && this.watched.has(file.path)) {
-			for (const id of this.watched.get(file.path)!) {
+			for (const id of [...this.watched.get(file.path)!]) {
 				const req = this.requests.get(id);
-				await this.load(file, id.slice(file.path.length + 1), req?.options, req?.from ?? null);
+				try {
+					await this.load(file, id.slice(file.path.length + 1), req?.options, req?.from ?? null);
+				} catch (e) {
+					console.error('[csv-bases]', id, e);
+					this.dropSource(id);
+					this.missing.add(id);
+				}
 			}
 		} else return false;
 		this.rebuildColumns();
@@ -454,6 +460,10 @@ export class SourceRegistry {
 		const i = info.index + 1;
 		if (info.keyed) {
 			const k = info.keyIndex;
+			const column = headerNames(t.rows[0] ?? [])[k] ?? '';
+			if (column.toLowerCase() !== (info.header[k] ?? '').toLowerCase()) {
+				throw new Error(tr('error.rowChanged', { name: vf.basename }));
+			}
 			if (t.rows[i] && rowKey(t.rows[i][k] ?? '') === vf.basename) return i;
 			const found = t.rows.findIndex((r, j) => j > 0 && rowKey(r[k] ?? '') === vf.basename);
 			if (found < 0) throw new Error(tr('error.rowNotFound', { name: vf.basename }));
