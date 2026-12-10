@@ -3,7 +3,7 @@
 	"name": "CSV Bases",
 	"version": "0.1.3",
 	"minAppVersion": "1.16.0",
-	"description": "Use a CSV file, or a CSV block in a note, as the data source of a base, with read and write support in every view.",
+	"description": "Use a CSV file, a CSV block or a Markdown table in a note as the data source of a base, with read and write support in every view.",
 	"author": "Melody Duplaix",
 	"isDesktopOnly": false
 }
