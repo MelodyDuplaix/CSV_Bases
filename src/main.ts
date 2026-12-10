@@ -20,7 +20,7 @@ import {
 import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchValueSuggestions, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
-import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference } from './links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference, withSubpath } from './links';
 import { ToolbarButtons } from './toolbar';
 import { setLanguage, t } from './i18n';
 import { ConfirmModal, CsvOptionsModal, RowModal, SourceSuggestModal } from './ui/modals';
@@ -33,6 +33,8 @@ export default class CsvBasesPlugin extends Plugin {
 	suggestionSource: string | null = null;
 	private patcher = new Patcher();
 	private newItemPatched = false;
+	private storedFootprints: unknown = null;
+	private requestSave = debounce(() => void this.persist(), 2000, true);
 	private requestRefresh = debounce(() => this.refreshControllers(true), 150, true);
 
 	async onload(): Promise<void> {
@@ -44,6 +46,9 @@ export default class CsvBasesPlugin extends Plugin {
 			() => this.requestRefresh(),
 			() => this.settings.allowNewColumns
 		);
+		this.registry.onMoved = (file, from, to) => void this.updateSelectorReferences(file, from, to);
+		this.registry.importFootprints(this.storedFootprints);
+		this.registry.onFootprintsChanged = () => this.requestSave();
 		this.toolbar = new ToolbarButtons(this);
 
 		patchQueryController(this, this.patcher);
@@ -72,6 +77,7 @@ export default class CsvBasesPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.requestSave.run();
 		this.patcher.restoreAll();
 		this.newItemPatched = false;
 		this.registry.clear();
@@ -90,13 +96,18 @@ export default class CsvBasesPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = (await this.loadData()) as Partial<CsvBasesSettings> | null;
+		const { footprints, ...saved } = ((await this.loadData()) ?? {}) as Partial<CsvBasesSettings> & { footprints?: unknown };
+		this.storedFootprints = footprints;
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
 		if (this.settings.newRowName === 'Sans titre') this.settings.newRowName = '';
 	}
 
+	private async persist(): Promise<void> {
+		await this.saveData({ ...this.settings, footprints: this.registry.exportFootprints() });
+	}
+
 	async saveSettings(reloadSources = false): Promise<void> {
-		await this.saveData(this.settings);
+		await this.persist();
 		if (reloadSources) await this.registry.reloadAll();
 		this.refreshControllers(false);
 	}
@@ -189,6 +200,60 @@ export default class CsvBasesPlugin extends Plugin {
 	transactionFor(vf: VirtualFile): Transaction | null {
 		const c = this.controllerOf(vf);
 		return c ? transactionOf(c) : null;
+	}
+
+	private movedReferences(yaml: string, from: string, file: TFile, oldSubpath: string, subpath: string): [string, string][] {
+		let refs: string[];
+		try {
+			refs = referencesOf((parseYaml(yaml) as Record<string, unknown> | null)?.csv);
+		} catch {
+			return [];
+		}
+		const out: [string, string][] = [];
+		for (const ref of refs) {
+			const parsed = this.registry.parseReference(ref, from);
+			if (parsed?.file === file && parsed.subpath === oldSubpath) out.push([ref, withSubpath(ref, subpath)]);
+		}
+		return out;
+	}
+
+	private async updateSelectorReferences(file: TFile, oldSubpath: string, subpath: string): Promise<void> {
+		let updated = 0;
+		for (const base of this.app.vault.getFiles()) {
+			if (base.extension === 'base') {
+				const text = await this.app.vault.cachedRead(base);
+				if (!text.includes(oldSubpath) || this.movedReferences(text, base.path, file, oldSubpath, subpath).length === 0) continue;
+				await this.app.vault.process(base, current => {
+					let out = current;
+					for (const [a, b] of this.movedReferences(current, base.path, file, oldSubpath, subpath)) out = replaceReference(out, a, b);
+					return out;
+				});
+				updated++;
+			} else if (base.extension === 'md') {
+				const sections = this.app.metadataCache.getFileCache(base)?.sections ?? [];
+				if (!sections.some(s => s.type === 'code')) continue;
+				const text = await this.app.vault.cachedRead(base);
+				if (!text.includes(oldSubpath) || !/^\s*(```|~~~)\s*base/m.test(text)) continue;
+				let changed = false;
+				await this.app.vault.process(base, current => {
+					let out = current;
+					const count = scanMarkdown(out, 'base').blocks.length;
+					for (let i = 0; i < count; i++) {
+						const scan = scanMarkdown(out, 'base');
+						const block = scan.blocks[i];
+						let yaml = blockContent(scan, block);
+						const pairs = this.movedReferences(yaml, base.path, file, oldSubpath, subpath);
+						if (pairs.length === 0) continue;
+						for (const [a, b] of pairs) yaml = replaceReference(yaml, a, b);
+						out = replaceBlockContent(scan, block, yaml);
+						changed = true;
+					}
+					return out;
+				});
+				if (changed) updated++;
+			}
+		}
+		this.notice(t('notice.sourceMoved', { from: oldSubpath, to: subpath, count: updated }));
 	}
 
 	private async updateBaseReferences(file: TAbstractFile, oldPath: string): Promise<void> {

@@ -1,4 +1,5 @@
-import { isTableStart, quoteDepth, quotePrefix, tableEnd } from './table';
+import { headerNames, readTable } from './csv';
+import { isTableStart, quoteDepth, quotePrefix, readMarkdownTable, tableEnd } from './table';
 
 export type BlockKind = 'blocks' | 'tables';
 
@@ -103,6 +104,24 @@ export function resolveBlock(scan: MarkdownScan, selector: string): { kind: Bloc
 	for (const kind of ['blocks', 'tables'] as const) {
 		const block = findBlock(scan, selector, kind);
 		if (block) return { kind, block };
+	}
+	return null;
+}
+
+export function blockHeader(scan: MarkdownScan, kind: BlockKind, block: CsvBlock): string[] {
+	const t = kind === 'tables' ? readMarkdownTable(scan.lines, block) : readTable(blockContent(scan, block));
+	return t.rows.length ? headerNames(t.rows[0]) : [];
+}
+
+export function relocateBlock(scan: MarkdownScan, kind: BlockKind, header: string[], depth: number, old: string): string | null {
+	const signature = JSON.stringify(header.map(h => h.toLowerCase()));
+	const matches = scan[kind].filter(b =>
+		b.headings.length === depth && JSON.stringify(blockHeader(scan, kind, b).map(h => h.toLowerCase())) === signature);
+	if (matches.length !== 1) return null;
+	const block = matches[0];
+	const candidates = [block.headings[block.headings.length - 1], block.id ? '^' + block.id : undefined];
+	for (const candidate of candidates) {
+		if (candidate && candidate !== old && resolveBlock(scan, candidate)?.block === block) return candidate;
 	}
 	return null;
 }

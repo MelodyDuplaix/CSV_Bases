@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyRowChanges, frontmatterToRow, rowToFrontmatter } from '../src/csv';
-import { insertTrailingId, resolveBlock, scanMarkdown } from '../src/markdown';
+import { insertTrailingId, relocateBlock, resolveBlock, scanMarkdown } from '../src/markdown';
 import { markdownTableSource, tableCells } from '../src/table';
 
 const NOTE = [
@@ -99,6 +99,41 @@ describe('repérage', () => {
 		const out = insertTrailingId(scan, scan.tables[2], 'films').split('\n');
 		expect(out.slice(25, 28)).toEqual(['> | Arrival | true |', '>', '> ^films']);
 		expect(scanMarkdown(out.join('\n')).tables[2].id).toBe('films');
+	});
+});
+
+describe('titre renommé', () => {
+	const NOTE2 = [
+		'# Lectures',
+		'## Romans',
+		'| titre | auteur |',
+		'| --- | --- |',
+		'| Dune | Herbert |',
+		'## Films',
+		'| titre | vu |',
+		'| --- | --- |',
+		'```csv',
+		'titre,auteur',
+		'X,Y',
+		'```'
+	].join('\n');
+
+	it('retrouve la table par son en-tête, au même niveau de titres', () => {
+		const scan = scanMarkdown(NOTE2);
+		expect(relocateBlock(scan, 'tables', ['titre', 'auteur'], 2, 'Livres')).toBe('Romans');
+		expect(relocateBlock(scan, 'tables', ['Titre', 'VU'], 2, 'Cinéma')).toBe(null);
+		expect(relocateBlock(scan, 'blocks', ['titre', 'auteur'], 2, 'Livres')).toBe('Films');
+	});
+
+	it('refuse un niveau de titres différent ou un en-tête ambigu', () => {
+		const scan = scanMarkdown(NOTE2);
+		expect(relocateBlock(scan, 'tables', ['titre', 'auteur'], 1, 'Livres')).toBe(null);
+		expect(relocateBlock(scanMarkdown(NOTE2 + '\n## Autres\n| titre | auteur |\n| --- | --- |'), 'tables', ['titre', 'auteur'], 2, 'Livres')).toBe(null);
+	});
+
+	it('se rabat sur le ^id quand le titre ne désigne pas la table', () => {
+		const scan = scanMarkdown('## A\n| x |\n| --- |\n\n| y |\n| --- |\n\n^deux');
+		expect(relocateBlock(scan, 'tables', ['y'], 1, 'B')).toBe('^deux');
 	});
 });
 

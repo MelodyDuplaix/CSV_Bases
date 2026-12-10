@@ -72,6 +72,13 @@ tests/          vitest (csv, links, markdown, table, i18n)
 - `collectItems` propose toutes les tables (notes ayant une section `table`, `callout` ou `blockquote`). `tableSelector` et le menu de l'éditeur préfèrent le titre s'il résout bien vers cette table, puis `''`, sinon insèrent ligne vide + `^id` (par `editor.replaceRange` dans l'éditeur, pour ne pas écrire sous lui).
 - ⚠️ Avec QuickAdd « ajouter en fin de section », un `^id` après la table casse tout (la ligne tombe après l'`^id`, hors de la table) : viser le titre.
 
+### Titre renommé (`relocateBlock`)
+
+- Obsidian n'émet rien quand un titre change. À chaque chargement d'une source de note, `SourceRegistry` garde une **empreinte** (`Footprint` : `kind`, en-tête via `headerNames`, nombre de titres au-dessus du bloc), enregistrée dans `data.json` (clé `footprints`, sauvegarde différée de 2 s, forcée au déchargement) pour survivre à un redémarrage ou à un renommage fait plugin désactivé.
+- Dans `load()`, si le sélecteur ne résout plus, `relocateBlock` cherche dans la note **le seul** bloc du même type, avec le même en-tête (casse ignorée) et la même profondeur de titres. Nouveau sélecteur : son dernier titre, sinon son `^id`, à condition qu'il résolve bien vers ce bloc (priorité bloc > table). Sinon : rien (source introuvable comme avant).
+- Si trouvé : l'ancien id est oublié (`forget`), un **alias** ancien id → nouveau sélecteur est posé (`resolveAlias` dans `sourcesFor`, pour que la base marche avant même la réécriture), la source est chargée sous le nouveau sélecteur, puis `onMoved` → `plugin.updateSelectorReferences` réécrit les références (`withSubpath`, qui garde le chemin, l'alias et le style du lien) dans les `.base` et les blocs ```` ```base ```` des notes. Une notice donne le nombre de bases mises à jour.
+- Effet de bord assumé : pendant la saisie d'un titre, une sauvegarde intermédiaire (« Rom ») peut être suivie, puis la suivante (« Romans ») : les références convergent. Un titre vidé fait remonter la table d'un niveau : refusé (profondeur différente).
+
 ### Nom des lignes
 
 `rowKey(cellule)` = `sanitize(plainLinks(cellule))` : `[[x]]` → `x` (sans chemin ni `#`), `[[x|alias]]` → `alias`, `[texte](url)` → `texte`. Utilisé par `rowKeys`, `locateRow` et `addRow` : les trois doivent rester d'accord, sinon l'écriture ne retrouve plus la ligne. `locateRow` refuse aussi d'écrire si la colonne clé n'a plus le même nom (source réorganisée entre-temps).
@@ -195,7 +202,7 @@ Autres faits utiles :
 - `npm run build` = `tsc --noEmit --skipLibCheck` + bundle minifié. `npm test` = vitest. `npm run lint` = `eslint .` avec `eslint-plugin-obsidianmd` (config `recommended`, `eslint.config.mjs`) : c'est le lint de la revue automatique d'Obsidian, il doit rester à 0 problème (CI : `ci.yml` et `release.yml`).
 - Conflit de règles : `obsidianmd/prefer-instanceof` réclame `el.instanceOf(HTMLElement)`, que `@typescript-eslint/no-deprecated` signale comme déprécié en 1.16. Éviter les deux (test de propriété, par ex. `'blur' in el`).
 - Releases : `release.yml` publie une attestation de provenance (`actions/attest-build-provenance`) pour les trois fichiers ; la revue d'Obsidian la recommande.
-- Vault Enumeration (signalé par la revue) : `getFiles`/`getMarkdownFiles` ne servent qu'au sélecteur de source (`collectItems`) et à `updateBaseReferences` après un renommage. Documenté dans le README (« Vault access »).
+- Vault Enumeration (signalé par la revue) : `getFiles`/`getMarkdownFiles` ne servent qu'au sélecteur de source (`collectItems`), à `updateBaseReferences` après un renommage de fichier et à `updateSelectorReferences` après un renommage de titre. Documenté dans le README (« Vault access »).
 - Seuls les modules purs (`csv.ts`, `links.ts`, `options.ts`, `markdown.ts`, `i18n.ts`) sont testés unitairement ; le reste se teste dans Obsidian.
 - ⚠️ vitest 1.x sous Windows : lancé depuis `c:\…` (minuscule, cas du terminal VS Code), il répond « No test suite found ». Lancer depuis `C:\…` (PowerShell : `Set-Location 'C:\Users\melos\Documents\CSV_Bases'`).
 - Test dans Obsidian en ligne de commande : `obsidian vault=test eval code="…"` (CLI officielle). Pour recharger le plugin de façon fiable : `app.plugins.disablePlugin('csv-bases')` puis `enablePlugin`.
@@ -227,13 +234,13 @@ Autres faits utiles :
 7. `films (bloc).base` avec la note ouverte à côté : vérifier que le bloc se met à jour et que `^films` reste en place.
 7 bis. `table.base` et `films (table callout).base` : éditer une cellule, cocher, « Nouveau », supprimer, Ctrl+Z ; ajouter une ligne à la main ou avec QuickAdd en fin de table ; clic sur le nom → formulaire ; clic droit dans la table → « Créer une base à partir de cette table ».
 7 ter. « Options de la source… » : forcer un type, changer la colonne du nom, retirer les options ; vérifier le YAML d'un `.base` et d'un bloc ```` ```base ````.
+7 quater. Renommer « Livres » dans `Table de lectures.md` (base ouverte, puis plugin désactivé) : la clé `csv:` de `table.base` suit, notice. Remettre « Livres ».
 8. Une base sans `csv:` ne doit montrer aucune ligne CSV.
 9. Désactiver le plugin : les bases redeviennent normales, sans erreur dans la console.
 
 ## Pistes / TODO
 
 - Sources liste à puces : travail exploratoire sur la branche `feature/list_format` (4 syntaxes de champs), mis de côté.
-- Renommer un titre casse les références `[[note#Titre]]` vers une table ou un bloc : suivre les renommages de titres ?
 
 - Renommage : traiter aussi les blocs ```` ```base ```` intégrés dans les notes.
 - Bloc ```` ```base ```` dans un callout (`> `) : non repéré par `scanMarkdown`.

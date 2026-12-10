@@ -1,6 +1,7 @@
 const en = {
 	'notice.prefix': 'CSV Bases: ',
 	'notice.renamed': 'source renamed: {count} base(s) updated.',
+	'notice.sourceMoved': 'source “{from}” is now “{to}”: {count} base(s) updated.',
 	'notice.rowAdded': 'row “{name}” added.',
 	'notice.noView': 'no view can open .{ext} files.',
 	'notice.notFound': 'source not found: {ref}',
@@ -121,6 +122,7 @@ export type MessageKey = keyof typeof en;
 const fr: Record<MessageKey, string> = {
 	'notice.prefix': 'CSV Bases : ',
 	'notice.renamed': 'source renommée : {count} base(s) mise(s) à jour.',
+	'notice.sourceMoved': 'la source « {from} » est maintenant « {to} » : {count} base(s) mise(s) à jour.',
 	'notice.rowAdded': 'ligne « {name} » ajoutée.',
 	'notice.noView': 'aucune vue ne sait ouvrir les fichiers .{ext}.',
 	'notice.notFound': 'source introuvable : {ref}',

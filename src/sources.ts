@@ -22,11 +22,13 @@ import {
 	writeTable
 } from './csv';
 import {
+	BlockKind,
 	CsvBlock,
 	blockContent,
 	insertBlockId,
 	insertTrailingId,
 	newBlockId,
+	relocateBlock,
 	replaceBlockContent,
 	resolveBlock,
 	scanMarkdown
@@ -86,7 +88,16 @@ interface Extracted {
 	format: SourceFormat;
 	table: CsvTable;
 	replace(t: CsvTable): string;
+	block?: CsvBlock;
 }
+
+export interface Footprint {
+	kind: BlockKind;
+	header: string[];
+	depth: number;
+}
+
+const MAX_ALIASES = 8;
 
 interface Request {
 	options: SourceOptions;
@@ -102,7 +113,11 @@ export class SourceRegistry {
 	private requests = new Map<string, Request>();
 	private conflicts = new Set<string>();
 	private fmCache = new Map<string, { cells: string; fm: string }>();
+	private footprints = new Map<string, Footprint>();
+	private aliases = new Map<string, string>();
 	columns: Record<string, PropertyInfo> = {};
+	onMoved: ((file: TFile, from: string, to: string) => void) | null = null;
+	onFootprintsChanged: (() => void) | null = null;
 
 	constructor(
 		private app: App,
@@ -120,6 +135,8 @@ export class SourceRegistry {
 		this.requests.clear();
 		this.conflicts.clear();
 		this.fmCache.clear();
+		this.footprints.clear();
+		this.aliases.clear();
 		this.columns = {};
 	}
 
@@ -238,6 +255,9 @@ export class SourceRegistry {
 		const src: Source = { ...meta, format: ex.format, header, columns, delimiter: t.delimiter, keyed, keyIndex, files, options, optionsFrom: from };
 		this.sources.set(meta.id, src);
 		for (const vf of files) this.byPath.set(vf.path, vf);
+		if (meta.kind === 'block' && ex.block) {
+			this.setFootprint(meta.id, { kind: ex.format === 'table' ? 'tables' : 'blocks', header, depth: ex.block.headings.length });
+		}
 		return src;
 	}
 
@@ -259,7 +279,17 @@ export class SourceRegistry {
 			if (!this.watched.has(file.path)) this.watched.set(file.path, new Set());
 			this.watched.get(file.path)!.add(meta.id);
 		}
-		const ex = this.extract(meta, await this.app.vault.cachedRead(file));
+		const text = await this.app.vault.cachedRead(file);
+		const ex = this.extract(meta, text);
+		if (!ex && meta.kind === 'block') {
+			const moved = this.relocate(meta.id, selector, text);
+			if (moved !== null) {
+				this.forget(meta.id, file.path);
+				this.aliases.set(meta.id, moved);
+				this.onMoved?.(file, selector, moved);
+				return this.load(file, moved, options, from);
+			}
+		}
 		const src = ex ? this.buildSource(meta, ex, options, from) : null;
 		if (!src) {
 			this.dropSource(meta.id);
@@ -304,8 +334,63 @@ export class SourceRegistry {
 		return changed;
 	}
 
+	exportFootprints(): Record<string, Footprint> {
+		return Object.fromEntries(this.footprints);
+	}
+
+	importFootprints(raw: unknown): void {
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+		for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+			const f = value as Partial<Footprint> | null;
+			if (!f || (f.kind !== 'blocks' && f.kind !== 'tables') || typeof f.depth !== 'number') continue;
+			if (!Array.isArray(f.header) || !f.header.every(h => typeof h === 'string')) continue;
+			this.footprints.set(id, { kind: f.kind, header: f.header, depth: f.depth });
+		}
+	}
+
+	private setFootprint(id: string, footprint: Footprint): void {
+		const previous = this.footprints.get(id);
+		if (previous && JSON.stringify(previous) === JSON.stringify(footprint)) return;
+		this.footprints.set(id, footprint);
+		this.onFootprintsChanged?.();
+	}
+
+	private deleteFootprint(id: string): void {
+		if (this.footprints.delete(id)) this.onFootprintsChanged?.();
+	}
+
+	private relocate(id: string, selector: string, text: string): string | null {
+		const footprint = this.footprints.get(id);
+		if (!footprint || footprint.header.length === 0) return null;
+		return relocateBlock(scanMarkdown(text), footprint.kind, footprint.header, footprint.depth, selector);
+	}
+
+	private forget(id: string, notePath: string): void {
+		this.dropSource(id);
+		this.missing.delete(id);
+		this.requests.delete(id);
+		this.deleteFootprint(id);
+		this.watched.get(notePath)?.delete(id);
+	}
+
+	private resolveAlias(file: TFile, subpath: string): string {
+		let current = subpath;
+		for (let n = 0; n < MAX_ALIASES; n++) {
+			const next = this.aliases.get(this.idFor(file, current));
+			if (next === undefined || next === current) break;
+			current = next;
+		}
+		return current;
+	}
+
 	onFileRemoved(path: string): boolean {
 		if (path.endsWith('.base')) return this.releaseOptions(path);
+		for (const id of [...this.aliases.keys(), ...this.footprints.keys()]) {
+			if (id.startsWith(path + '#')) {
+				this.aliases.delete(id);
+				this.deleteFootprint(id);
+			}
+		}
 		let changed = false;
 		if (this.sources.has(path) || this.missing.has(path) || this.requests.has(path)) {
 			this.dropSource(path);
@@ -374,8 +459,9 @@ export class SourceRegistry {
 				problems.push(tr('notice.notFound', { ref }));
 				continue;
 			}
-			const { file, subpath } = parsed;
-			const id = file.extension === 'csv' ? file.path : `${file.path}#${subpath}`;
+			const { file } = parsed;
+			const subpath = file.extension === 'csv' ? parsed.subpath : this.resolveAlias(file, parsed.subpath);
+			const id = this.idFor(file, subpath);
 			const src = this.sources.get(id);
 			if (src) {
 				sources.push(src);
@@ -414,11 +500,12 @@ export class SourceRegistry {
 			return {
 				format: 'csv',
 				table: readTable(blockContent(scan, block)),
-				replace: t => replaceBlockContent(scan, block, writeTable(t))
+				replace: t => replaceBlockContent(scan, block, writeTable(t)),
+				block
 			};
 		}
 		const ts = markdownTableSource(scan, block);
-		return { format: 'table', table: ts.table, replace: t => ts.write(t) };
+		return { format: 'table', table: ts.table, replace: t => ts.write(t), block };
 	}
 
 	private async edit(src: Source, change: (t: CsvTable) => void): Promise<void> {

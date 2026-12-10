@@ -124,8 +124,11 @@ csvOptions:
 
 The plugin only reads and writes the CSV files and notes used as sources, and the `.base` files that reference them. It goes through the vault's file list in two cases only:
 
-- the source picker (toolbar button, commands) lists `.csv` files and ```` ```csv ```` blocks in notes;
-- after a CSV or a note is renamed or moved, it looks for `.base` files whose `csv:` key points to the old path, to update it.
+- the source picker (toolbar button, commands) lists `.csv` files, ```` ```csv ```` blocks and tables in notes;
+- after a CSV or a note is renamed or moved, it looks for `.base` files whose `csv:` key points to the old path, to update it;
+- after the heading of a block or table source is renamed, it looks for `.base` files and ```` ```base ```` blocks whose `csv:` key points to the old heading, to update it.
+
+To recognize a renamed heading, the plugin stores the column names of each block or table source in its own data file (`data.json`).
 
 No data leaves the vault.
 
@@ -138,7 +141,6 @@ No data leaves the vault.
 - View plugins that read `metadataCache` or the file content directly, instead of going through `BasesEntry`, will see empty rows.
 - The `obsidian base:query` CLI command does not see CSV rows.
 - On the first write, unnecessary quotes are removed and short rows are padded.
-- Renaming the heading of a table or block source breaks the reference: update the `csv:` key (or use a `^block-id`).
 - A ```` ```csv ```` block or a ```` ```base ```` block inside a callout is not detected (tables are).
 
 ## Development

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference } from '../src/links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference, withSubpath } from '../src/links';
 import { optionsKey, parseSourceOptions } from '../src/options';
 
 describe('références csv:', () => {
@@ -58,6 +58,15 @@ describe('csvOptions', () => {
 		const a = parseSourceOptions({ types: { a: 'text', b: 'list' } }).options;
 		const b = parseSourceOptions({ types: { b: 'list', a: 'text' } }).options;
 		expect(optionsKey(a)).toBe(optionsKey(b));
+	});
+});
+
+describe('withSubpath', () => {
+	it('change le titre en gardant le style du lien', () => {
+		expect(withSubpath('[[Note#Livres]]', 'Romans')).toBe('[[Note#Romans]]');
+		expect(withSubpath('[[Dossier/Note#Livres|mes livres]]', 'Romans')).toBe('[[Dossier/Note#Romans|mes livres]]');
+		expect(withSubpath('Dossier/Note.md#Livres', '^tab')).toBe('Dossier/Note.md#^tab');
+		expect(withSubpath('[[Note]]', 'Romans')).toBe('[[Note#Romans]]');
 	});
 });
 

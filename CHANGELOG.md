@@ -7,6 +7,7 @@
 - « Créer une base à partir de cette table » dans le menu contextuel de l'éditeur ; le sélecteur de source propose aussi les tables.
 - **Options de la source** dans l'interface : entrée du bouton « Source CSV », menu contextuel du `.base` et commande. Colonne du nom des lignes, séparateur de liste, type de chaque colonne ; écrit la clé `csvOptions` (fichier `.base` ou bloc ```` ```base ````) en gardant les clés qu'elle ne gère pas.
 - Le nom des lignes (`file.name`, lien vers le formulaire) n'a plus la syntaxe des liens : `[[Fondation]]` donne `Fondation` au lieu de `--Fondation--`.
+- Renommer le titre d'une table ou d'un bloc source ne casse plus la base : la source est retrouvée par son en-tête (même colonnes, même niveau de titres, une seule correspondance dans la note) et la clé `csv:` des fichiers `.base` et des blocs ```` ```base ```` est mise à jour, en gardant le style du lien. Fonctionne aussi si le titre a été renommé plugin désactivé.
 - Robustesse : deux colonnes de même nom ne s'écrasent plus (`titre`, `titre 2`) ; une ligne qui a plus de cellules que l'en-tête garde ses cellules en trop quand on la modifie ; une écriture est refusée si la colonne clé n'est plus la même dans la source relue ; une erreur de rechargement d'une source n'empêche plus celui des autres sources de la note ; le frontmatter d'une note n'est plus analysé à la recherche de blocs.
 
 ## 0.1.3 — 2026-12-09

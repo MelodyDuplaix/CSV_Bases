@@ -61,6 +61,15 @@ function removeKey(lines: string[], key: string): { out: string[]; at: number } 
 	return { out, at };
 }
 
+export function withSubpath(ref: string, subpath: string): string {
+	const trimmed = ref.trim();
+	const link = trimmed.match(/^\[\[([^\]|#]+)(#[^\]|]*)?((?:\|[^\]]*)?)\]\]$/);
+	const suffix = subpath ? '#' + subpath : '';
+	if (link) return `[[${link[1]}${suffix}${link[3]}]]`;
+	const i = trimmed.indexOf('#');
+	return (i < 0 ? trimmed : trimmed.slice(0, i)) + suffix;
+}
+
 export function setYamlKey(yaml: string, key: string, entry: string[] | null): string {
 	const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
 	const { out, at } = removeKey(yaml.split(/\r?\n/), key);
