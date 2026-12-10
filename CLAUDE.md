@@ -4,7 +4,7 @@ Mémoire technique pour reprendre le travail sur ce plugin. À lire en entier av
 
 ## En bref
 
-Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
+Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` ou d'une table Markdown dans une note, la source de données d'une base (plugin core **Bases**). Il le fait **par monkey-patch** des internes de Bases : aucune API publique ne permet à un plugin de fournir une source de données à Bases. Les plugins peuvent seulement ajouter des vues (`registerBasesView`, depuis la 1.10). Demande correspondante sur le forum : « Bases: data source from single CSV, JSON… » (août 2025).
 
 - Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.16.0 depuis la 0.1.1 (l'onglet de réglages utilise l'API déclarative, apparue en 1.13). Types `obsidian` utilisés pour vérifier le code : 1.16.0.
 - Auteure : Melody. L'interface suit la langue d'Obsidian (français ou anglais). Le README est en anglais, CLAUDE.md et le CHANGELOG en français.
@@ -31,19 +31,21 @@ src/
   csv.ts        fonctions pures : parse, délimiteur, typage (auto ou forcé), réécriture cellule par cellule (testées)
   links.ts      fonctions pures : références csv:, ancien chemin, remplacement dans le YAML (testées)
   options.ts    fonctions pures : lecture de csvOptions (testées)
-  markdown.ts   fonctions pures : repérage des blocs ```csv, titres, ^id (testées)
+  markdown.ts   fonctions pures : repérage des blocs ```csv et des tables, titres, ^id, resolveBlock (testées)
+  table.ts      fonctions pures : table Markdown ⇄ CsvTable, callouts, découpage sur |, reconcile (testées)
   toolbar.ts    bouton « Source CSV » injecté dans la barre d'outils des bases
   i18n.ts       traductions (en, fr) et t() (testé)
   settings.ts   réglages + onglet de réglages (API déclarative getSettingDefinitions / getControlValue / setControlValue)
   ui/modals.ts  formulaire d'une ligne, confirmation, sélecteur de source
-tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
+tests/          vitest (csv, links, markdown, table, i18n)
 ```
 
 ## Fonctionnement
 
 ### 1. Sources et lignes virtuelles (`sources.ts`)
 
-- Une **source** est un fichier CSV (`kind: 'file'`, id = chemin) ou un bloc dans une note (`kind: 'block'`, id = `chemin.md#sélecteur`).
+- Une **source** est un fichier CSV (`kind: 'file'`, id = chemin) ou un bloc dans une note (`kind: 'block'`, id = `chemin.md#sélecteur`). Un bloc est un bloc ```` ```csv ```` ou une table Markdown (`format: 'csv' | 'table'`, voir 1 quater).
+- `extract()` renvoie `{ format, table: CsvTable, replace(t) }` : tout le reste (types, clé, `applyRowChanges`, Annuler) travaille sur la table, quel que soit le format.
 - **Chargement à la demande** : rien n'est chargé au démarrage. `sourcesFor(controller)` lance `load()` pour chaque source citée et pas encore chargée (fichier ou bloc), puis `onChanged` relance les requêtes. `pending` évite les chargements en double, `missing` (bloc absent, CSV vide) évite une boucle ; on ne réessaie qu'après une modification du fichier (`watched` pour les notes). `requests` garde, par source, les options et la base qui les a demandées : `onFileChanged` et `reloadAll` rechargent avec les mêmes options.
 - `sourcesFor` renvoie `{ sources, problems }`. `runCsvQuery` ajoute chaque **nouveau** problème à `controller.errors` (Bases les affiche en notices au prochain `notifyView`) et le garde dans `controller.csvBasesProblems` pour l'icône d'alerte du bouton.
 - Chaque ligne devient un **faux `TFile`** (`VirtualFile`), qui n'est pas enregistré dans le vault :
@@ -58,6 +60,29 @@ tests/          vitest (csv.test.ts, links.test.ts, markdown.test.ts)
 - `writeRow` construit le frontmatter, garde une copie `before`, applique `fn`, puis `applyRowChanges` : une cellule dont la valeur (JSON) n'a pas changé garde son **texte brut** ; seules les cellules modifiées passent par `formatValue`. Sans cela, `007` devenait `7`, `1.50` `1.5`, etc.
 - `typed()` (détection auto) laisse en texte les nombres à zéro initial et ceux de plus de 15 chiffres. `typedCell(raw, type)` applique un type forcé (`text`, `number`, `checkbox`, `date`, `datetime`, `list`).
 - Les colonnes inconnues écrites par `processFrontMatter` ne sont ajoutées que si le réglage `allowNewColumns` est actif (notice dans les deux cas). Le formulaire passe toujours `allowNew = true`.
+
+### 1 quater. Tables Markdown (`table.ts`)
+
+- Repérage (`scanMarkdown` → `scan.tables`, des `CsvBlock` dont `start` = en-tête et `end` = dernière ligne), hors frontmatter et hors code. `isTableStart` : une ligne avec `|`, suivie d'une ligne d'alignement (`:?-+:?` par cellule) qui a **autant de cellules** que l'en-tête (sinon `a | b` suivi de `---` serait une table), au même niveau de citation, pas indentée de 4 espaces. La table continue tant que les lignes sont au même niveau de citation, non vides et contiennent `|`.
+- Callouts / citations : `quotePrefix` (`> `, `>> `…) est retiré à la lecture et remis à l'écriture (`lead` = préfixe + indentation de l'en-tête). `^id` d'une table : ligne juste après ou après une ligne vide, au même niveau de citation ; `insertTrailingId` écrit `>` puis `> ^id` dans un callout.
+- `resolveBlock` : priorité bloc ```` ```csv ```` > table, pour un sélecteur vide (le premier de chaque sorte), un titre ou un `^id`.
+- `pipeSegments` découpe sur `|` en sautant `\|`, le code en ligne (un ` non fermé est littéral) et `[[…]]` (alias non échappés tolérés). Écriture d'une cellule : tout `|` devient `\|` (y compris dans les liens, comme le fait Obsidian), saut de ligne → `<br>`.
+- Écriture (`reconcile`) : copie des tableaux de lignes lus (`original`). Une ligne de la table identique (même objet) = inchangée, sa ligne de texte est recopiée telle quelle ; une ligne nouvelle à la position d'une ligne non retrouvée = modifiée (cas de `applyRowChanges`, qui remplace le tableau) ; le reste = nouvelles lignes, ajoutées en fin ; une ligne lue absente = supprimée. Chaque appel à `edit` ne fait qu'une opération, ce qui suffit.
+- Ligne modifiée réécrite `| a | b |` (même `lead`) ; en-tête et alignement réécrits seulement si une colonne est ajoutée (alignements existants gardés, `---` en plus) ; lignes courtes complétées à l'écriture, cellules en trop gardées.
+- `collectItems` propose toutes les tables (notes ayant une section `table`, `callout` ou `blockquote`). `tableSelector` et le menu de l'éditeur préfèrent le titre s'il résout bien vers cette table, puis `''`, sinon insèrent ligne vide + `^id` (par `editor.replaceRange` dans l'éditeur, pour ne pas écrire sous lui).
+- ⚠️ Avec QuickAdd « ajouter en fin de section », un `^id` après la table casse tout (la ligne tombe après l'`^id`, hors de la table) : viser le titre.
+
+### Nom des lignes
+
+`rowKey(cellule)` = `sanitize(plainLinks(cellule))` : `[[x]]` → `x` (sans chemin ni `#`), `[[x|alias]]` → `alias`, `[texte](url)` → `texte`. Utilisé par `rowKeys`, `locateRow` et `addRow` : les trois doivent rester d'accord, sinon l'écriture ne retrouve plus la ligne. `locateRow` refuse aussi d'écrire si la colonne clé n'a plus le même nom (source réorganisée entre-temps).
+
+### En-têtes
+
+`headerNames` rend les noms uniques sans tenir compte de la casse (`titre`, `Titre 2`, `col3`). Le fichier n'est pas modifié : seul le nom de propriété change. `applyRowChanges` garde les cellules au-delà de l'en-tête.
+
+### Fenêtre d'options (`CsvOptionsModal`)
+
+`plugin.editOptions(base, controller)` : colonnes = union des en-têtes des sources chargées de la base. Les clés de `csvOptions` que la fenêtre ne gère pas sont conservées. Écriture par `setBaseKey` (commun avec `setSources`) : `.base` ouvert → `query.unrecognizedData[clé]` + `query.save()` ; `.base` fermé → YAML réécrit avec `csv` puis `csvOptions` en tête ; bloc ```` ```base ```` → `editInlineBase` + `setYamlKey` (`csv` toujours en tête, `csvOptions` juste après ou à sa place).
 
 ### 1 ter. `csvOptions` (options par base)
 
@@ -177,7 +202,9 @@ Autres faits utiles :
 - Rechargement à chaud : le plugin **Developer Toolbox** est installé dans le coffre de test. Ajouter `csv-bases` à `tools.reloader.devPluginIds` dans ses réglages pour recharger le plugin à chaque build.
 - Coffre de test : `C:\Users\melos\Documents\Second Brain Manager\test`. Le plugin est dans `.obsidian/plugins/csv-bases/`, les données de test dans `CSV Bases test/` :
   - `livres.csv` (`;`, virgules décimales, champ entre guillemets avec `;`) et `livres.base` (3 vues, une formule) ;
-  - `Lectures et films.md` (2 blocs CSV, un bloc JS piège, `^films`), `films (bloc).base`, `séries (bloc).base`.
+  - `Lectures et films.md` (2 blocs CSV, un bloc JS piège, `^films`), `films (bloc).base`, `séries (bloc).base` ;
+  - `Table de lectures.md` (table sous « Livres », table dans un callout sous « Films »), `table.base`, `films (table callout).base` ;
+  - `Liste de lectures.md`, `liste.base`, `tâches (liste).base` : pour la branche `feature/list_format` (sources liste), sans effet ailleurs.
 - Le coffre de test est synchronisé (Obsidian Sync) et le plugin core « Récupération de fichiers » est actif : on peut récupérer une version antérieure d'un CSV.
 
 ### Publier une version
@@ -198,10 +225,15 @@ Autres faits utiles :
 5 bis. Renommer `livres.csv` : la clé `csv:` de `livres.base` suit. Ajouter `csvOptions` (id, types `list`/`text`, un type invalide → notice).
 6. Bouton barre d'outils : changer de source, ajouter une source (fusion), retirer, ouvrir.
 7. `films (bloc).base` avec la note ouverte à côté : vérifier que le bloc se met à jour et que `^films` reste en place.
+7 bis. `table.base` et `films (table callout).base` : éditer une cellule, cocher, « Nouveau », supprimer, Ctrl+Z ; ajouter une ligne à la main ou avec QuickAdd en fin de table ; clic sur le nom → formulaire ; clic droit dans la table → « Créer une base à partir de cette table ».
+7 ter. « Options de la source… » : forcer un type, changer la colonne du nom, retirer les options ; vérifier le YAML d'un `.base` et d'un bloc ```` ```base ````.
 8. Une base sans `csv:` ne doit montrer aucune ligne CSV.
 9. Désactiver le plugin : les bases redeviennent normales, sans erreur dans la console.
 
 ## Pistes / TODO
+
+- Sources liste à puces : travail exploratoire sur la branche `feature/list_format` (4 syntaxes de champs), mis de côté.
+- Renommer un titre casse les références `[[note#Titre]]` vers une table ou un bloc : suivre les renommages de titres ?
 
 - Renommage : traiter aussi les blocs ```` ```base ```` intégrés dans les notes.
 - Bloc ```` ```base ```` dans un callout (`> `) : non repéré par `scanMarkdown`.

@@ -1,5 +1,14 @@
 # Changelog
 
+## Non publié
+
+- Nouvelle source : une **table Markdown** d'une note, y compris dans un callout ou une citation (en-tête = colonnes). Même référence qu'un bloc (`[[note#Titre]]`, `[[note#^id]]`, `[[note]]`) ; sous un même titre, le bloc ```` ```csv ```` passe avant la table.
+- Écriture fidèle dans la table : seules les lignes modifiées sont réécrites, la ligne d'alignement et les autres lignes restent telles quelles ; `|` écrit `\|`, saut de ligne écrit `<br>` ; une nouvelle colonne s'ajoute à l'en-tête et à l'alignement ; une table réduite à son en-tête est une source vide valide.
+- « Créer une base à partir de cette table » dans le menu contextuel de l'éditeur ; le sélecteur de source propose aussi les tables.
+- **Options de la source** dans l'interface : entrée du bouton « Source CSV », menu contextuel du `.base` et commande. Colonne du nom des lignes, séparateur de liste, type de chaque colonne ; écrit la clé `csvOptions` (fichier `.base` ou bloc ```` ```base ````) en gardant les clés qu'elle ne gère pas.
+- Le nom des lignes (`file.name`, lien vers le formulaire) n'a plus la syntaxe des liens : `[[Fondation]]` donne `Fondation` au lieu de `--Fondation--`.
+- Robustesse : deux colonnes de même nom ne s'écrasent plus (`titre`, `titre 2`) ; une ligne qui a plus de cellules que l'en-tête garde ses cellules en trop quand on la modifie ; une écriture est refusée si la colonne clé n'est plus la même dans la source relue ; une erreur de rechargement d'une source n'empêche plus celui des autres sources de la note ; le frontmatter d'une note n'est plus analysé à la recherche de blocs.
+
 ## 0.1.3 — 2026-12-09
 
 - L'interface suit la langue d'Obsidian : français si Obsidian est en français, anglais sinon (commandes, menus, formulaire, réglages, notices, info-bulles).

@@ -1,6 +1,6 @@
 # CSV Bases
 
-Obsidian plugin that uses **a CSV file** or **a ```` ```csv ```` block in a note** as the data source of a base (core Bases plugin), instead of individual notes.
+Obsidian plugin that uses **a CSV file**, **a ```` ```csv ```` block** or **a Markdown table in a note** as the data source of a base (core Bases plugin), instead of individual notes.
 
 Each CSV row becomes an entry of the base, so it shows up in **every view**: table, cards, list, kanban, and views added by other plugins (tested with Agate). Changes made from the base are written back to the CSV.
 
@@ -10,13 +10,14 @@ Each CSV row becomes an entry of the base, so it shows up in **every view**: tab
 
 ## Features
 
-- **CSV source**: a `.csv` file in the vault, a ```` ```csv ```` block in a note, or several sources merged together.
+- **Sources**: a `.csv` file in the vault, a ```` ```csv ```` block or a Markdown table in a note (also inside a callout), or several sources merged together.
 - **Reading**: delimiter detected automatically (`,`, `;`, tab), quotes, decimal comma, typed numbers and booleans.
 - **Writing** from the base: cell editing, clearing a selection, moving a card in a kanban, undo/redo, the "New" button, deleting a row, new columns.
 - **New rows**: the base's "New" button opens an empty form (name left blank, "Untitled" if it stays empty). The row is only created when you save; in a kanban, the chosen column is prefilled.
 - **Row form**: clicking a row opens a form with the same editors as the Properties panel (date picker, lists, checkboxes, `[[…]]` links) and suggestions from the values already in the column. Its changes can be undone with Ctrl+Z in the view.
 - **Faithful writing**: only the cells that actually changed are rewritten (`007`, `1.50`, `TRUE` stay as they are).
-- **Interface**: a "CSV source" button in the base toolbar, context menu entries (`.base` file, `.csv` file, CSV block in the editor) and commands.
+- **Per-base options window**: row name column, list separator and column types, without editing YAML.
+- **Interface**: a "CSV source" button in the base toolbar, context menu entries (`.base` file, `.csv` file, CSV block or table in the editor) and commands.
 - **Settings**: see below.
 
 ## Usage
@@ -28,7 +29,7 @@ The easiest way is one of the following:
 - the **CSV source** button (table icon, left of "New") in the base toolbar, also available on a base embedded in a note (```` ```base ```` block). Hovering the icon shows the source; it turns orange if the source cannot be found;
 - right-click the `.base` file → **Set CSV source…**;
 - right-click a `.csv` file → **Create a base from this CSV**;
-- in the editor, right-click inside a ```` ```csv ```` block → **Create a base from this CSV block**.
+- in the editor, right-click inside a ```` ```csv ```` block → **Create a base from this CSV block**, or inside a table → **Create a base from this table**.
 
 The source is stored in the `.base` file under a `csv:` key. Bases keeps keys it does not know.
 
@@ -47,11 +48,41 @@ views:
 | `"[[My note#^my-id]]"` | the block followed by a `^my-id` line |
 | a YAML list of these values | all these sources merged |
 
+The same references work for a Markdown table. If a heading holds both, the ```` ```csv ```` block wins.
+
 A base with a `csv:` key shows **only** the rows of its sources. Filters, formulas, sorting and grouping then apply as usual. A base without a `csv:` key is left untouched.
 
 When a source is renamed or moved, the `csv:` key of the `.base` files that reference it is updated automatically. A missing source is reported by a notice and by a warning icon on the "CSV source" button.
 
+### Use a Markdown table as a source
+
+A table in a note works like a CSV: the header row names the columns, each row is a row of the base.
+
+```markdown
+## Reading list
+
+| title | author | year | status |
+| --- | --- | --- | --- |
+| Dune | Frank Herbert | 1965 | read |
+| [[Foundation]] | Isaac Asimov | 1951 | reading |
+```
+
+```yaml
+csv: "[[My note#Reading list]]"
+```
+
+- Only the rows that change are rewritten; the alignment row and the other rows are kept as they are. A `|` in a value is written `\|`, a line break `<br>`. A new column is added to the header.
+- A table with only its header is a valid, empty source: handy to start one.
+- Tables inside a callout or a quote (`> | a | b |`) are supported.
+- Rows are easy to append with QuickAdd or Quick capture: add `| {{VALUE:title}} | {{VALUE:author}} | | |` at the end of the table. Point the base at the **heading**: a row appended after a `^block-id` line would not belong to the table.
+
+### Row name
+
+The row name (`file.name`) is the link that opens the row form. It comes from the first column (or `csvOptions.id`), without link syntax: `[[Foundation]]` gives `Foundation`, `[[a|Title]]` gives `Title`.
+
 ### Per-base options: `csvOptions`
+
+The easiest way is the **Source options…** entry of the "CSV source" button (or right-click the `.base` file → **CSV source options…**, or the command): it lists the columns of the source and writes the `csvOptions` key for you, in a `.base` file or a ```` ```base ```` block.
 
 ```yaml
 csv: "[[books.csv]]"
@@ -70,9 +101,9 @@ csvOptions:
 
 ### Rows
 
-- The **first column** (or the `csvOptions.id` column) is used as the row name (`file.name`) if all its values are filled in and unique. Otherwise rows are named `row-1`, `row-2`… (`ligne-1`, `ligne-2`… in French).
+- The **first column** (or the `csvOptions.id` column) is used as the row name (`file.name`) if all its values are filled in and unique (see "Row name" above). Otherwise rows are named `row-1`, `row-2`… (`ligne-1`, `ligne-2`… in French).
 - Dates in `YYYY-MM-DD` format (and `YYYY-MM-DDTHH:mm`) are recognized as dates. Numbers with leading zeros and numbers longer than 15 digits stay text.
-- Columns are properties: use `status`, `note.status`, etc.
+- Columns are properties: use `status`, `note.status`, etc. Two columns with the same name are told apart as `title` and `title 2`.
 - Setting a property that does not exist in the CSV, from the base or the form, creates a new column (a notice reports it; see the setting below).
 
 ### Settings
@@ -107,6 +138,8 @@ No data leaves the vault.
 - View plugins that read `metadataCache` or the file content directly, instead of going through `BasesEntry`, will see empty rows.
 - The `obsidian base:query` CLI command does not see CSV rows.
 - On the first write, unnecessary quotes are removed and short rows are padded.
+- Renaming the heading of a table or block source breaks the reference: update the `csv:` key (or use a `^block-id`).
+- A ```` ```csv ```` block or a ```` ```base ```` block inside a callout is not detected (tables are).
 
 ## Development
 
