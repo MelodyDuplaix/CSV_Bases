@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 0.2.0 — 2026-12-10
 
 - Nouvelle source : une **table Markdown** d'une note, y compris dans un callout ou une citation (en-tête = colonnes). Même référence qu'un bloc (`[[note#Titre]]`, `[[note#^id]]`, `[[note]]`) ; sous un même titre, le bloc ```` ```csv ```` passe avant la table.
 - Écriture fidèle dans la table : seules les lignes modifiées sont réécrites, la ligne d'alignement et les autres lignes restent telles quelles ; `|` écrit `\|`, saut de ligne écrit `<br>` ; une nouvelle colonne s'ajoute à l'en-tête et à l'alignement ; une table réduite à son en-tête est une source vide valide.

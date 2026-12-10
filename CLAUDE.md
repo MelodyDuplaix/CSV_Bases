@@ -8,7 +8,7 @@ Plugin Obsidian qui fait d'un fichier `.csv`, ou d'un bloc ```` ```csv ```` ou d
 
 - Obsidian de référence : **1.16.0** (apiVersion), sous Windows. `minAppVersion` = 1.16.0 depuis la 0.1.1 (l'onglet de réglages utilise l'API déclarative, apparue en 1.13). Types `obsidian` utilisés pour vérifier le code : 1.16.0.
 - Auteure : Melody. L'interface suit la langue d'Obsidian (français ou anglais). Le README est en anglais, CLAUDE.md et le CHANGELOG en français.
-- Statut : publié en 0.1.1 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
+- Statut : publié en 0.2.0 (les numéros 0.1 à 0.7 du prototype n'ont jamais été publiés, voir CHANGELOG). Testé à la main dans un coffre de test (vues natives + vue tierce « Agate »).
 - Branches : `dev` pour le travail, `main` pour les versions publiées. Release = tag `X.Y.Z` poussé sur `main` → `.github/workflows/release.yml` (procédure dans « Publier une version », plus bas).
 
 ## Conventions du projet

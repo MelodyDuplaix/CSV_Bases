@@ -1,6 +1,6 @@
 {
 	"name": "csv-bases",
-	"version": "0.1.3",
+	"version": "0.2.0",
 	"description": "Obsidian plugin: use a CSV file, a CSV block or a Markdown table as the data source of a base.",
 	"main": "main.js",
 	"scripts": {
