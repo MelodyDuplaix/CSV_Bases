@@ -41,25 +41,43 @@ function yamlString(value: string): string {
 	return JSON.stringify(value);
 }
 
-export function setCsvKey(yaml: string, value: string | string[] | null): string {
-	const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
-	const lines = yaml.split(/\r?\n/);
+function removeKey(lines: string[], key: string): { out: string[]; at: number } {
+	const re = new RegExp(`^${key}\\s*:`);
 	const out: string[] = [];
+	let at = -1;
 	let skipping = false;
 	for (const line of lines) {
 		if (skipping) {
 			if (/^(\s|-)/.test(line) && line.trim() !== '') continue;
 			skipping = false;
 		}
-		if (/^csv\s*:/.test(line)) {
+		if (re.test(line)) {
 			skipping = true;
+			if (at < 0) at = out.length;
 			continue;
 		}
 		out.push(line);
 	}
-	if (value === null) return out.join(eol);
+	return { out, at };
+}
+
+export function setYamlKey(yaml: string, key: string, entry: string[] | null): string {
+	const eol = yaml.includes('\r\n') ? '\r\n' : '\n';
+	const { out, at } = removeKey(yaml.split(/\r?\n/), key);
+	if (entry === null) return out.join(eol);
+	let pos = key === 'csv' ? 0 : at;
+	if (pos < 0 && key !== 'csv') {
+		const csv = removeKey(out, 'csv');
+		pos = csv.at < 0 ? 0 : csv.at + out.length - csv.out.length;
+	}
+	out.splice(Math.max(pos, 0), 0, ...entry);
+	return out.join(eol);
+}
+
+export function setCsvKey(yaml: string, value: string | string[] | null): string {
+	if (value === null) return setYamlKey(yaml, 'csv', null);
 	const entry = Array.isArray(value)
 		? ['csv:', ...value.map(v => '  - ' + yamlString(v))]
 		: ['csv: ' + yamlString(value)];
-	return [...entry, ...out].join(eol);
+	return setYamlKey(yaml, 'csv', entry);
 }

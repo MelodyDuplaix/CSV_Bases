@@ -625,6 +625,10 @@ export class SourceRegistry {
 		return `[[${target}${selector ? '#' + selector : ''}]]`;
 	}
 
+	idFor(file: TFile, subpath: string): string {
+		return file.extension === 'csv' ? file.path : `${file.path}#${subpath}`;
+	}
+
 	async sourceForItem(item: SourceItem, selector: string): Promise<Source | null> {
 		const id = item.kind === 'file' ? item.file.path : `${item.file.path}#${selector}`;
 		return this.sources.get(id) ?? this.load(item.file, selector);

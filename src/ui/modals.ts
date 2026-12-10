@@ -1,5 +1,5 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TextComponent, setIcon } from 'obsidian';
-import { ColumnType, CsvOptions, Frontmatter, cellText, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
+import { ColumnType, CsvOptions, Frontmatter, cellText, columnType, findKey, isListWidget, splitList, typeOf, typedCell, widgetOfType } from '../csv';
 import { PropertyWidgetComponent, Transaction, VirtualFile, assignedWidget, disableInitialFocus, propertyWidget } from '../internal';
 import type { Source, SourceItem } from '../sources';
 import type CsvBasesPlugin from '../main';
@@ -266,6 +266,95 @@ export class ConfirmModal extends Modal {
 				this.close();
 				await this.onConfirm();
 			}));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+export interface OptionsDraft {
+	raw: Record<string, unknown>;
+	columns: string[];
+	listSeparator: string;
+}
+
+const COLUMN_TYPES: ColumnType[] = ['text', 'number', 'checkbox', 'date', 'datetime', 'list'];
+const MANAGED = ['id', 'listSeparator', 'types'];
+
+export class CsvOptionsModal extends Modal {
+	private id = '';
+	private separator = '';
+	private types: Record<string, string> = {};
+
+	constructor(app: App, private draft: OptionsDraft, private onSave: (value: Record<string, unknown> | null) => Promise<void>) {
+		super(app);
+		const raw = draft.raw;
+		if (typeof raw.id === 'string') this.id = raw.id;
+		if (typeof raw.listSeparator === 'string') this.separator = raw.listSeparator;
+		if (raw.types && typeof raw.types === 'object' && !Array.isArray(raw.types)) {
+			for (const [col, value] of Object.entries(raw.types as Record<string, unknown>)) {
+				const type = columnType(value);
+				if (type) this.types[col] = type;
+			}
+		}
+	}
+
+	onOpen(): void {
+		const { contentEl, titleEl } = this;
+		const { columns } = this.draft;
+		titleEl.setText(t('options.title'));
+		new Setting(contentEl)
+			.setName(t('options.idName'))
+			.setDesc(t('options.idDesc'))
+			.addDropdown(d => {
+				d.addOption('', t('options.firstColumn'));
+				for (const c of columns) d.addOption(c, c);
+				if (this.id && !columns.includes(this.id)) d.addOption(this.id, this.id);
+				d.setValue(this.id).onChange(v => { this.id = v; });
+			});
+		new Setting(contentEl)
+			.setName(t('options.separatorName'))
+			.setDesc(t('options.separatorDesc'))
+			.addText(x => x.setPlaceholder(this.draft.listSeparator).setValue(this.separator).onChange(v => { this.separator = v; }));
+		if (columns.length) {
+			new Setting(contentEl).setName(t('options.typesName')).setDesc(t('options.typesDesc')).setHeading();
+			for (const c of columns) {
+				const key = this.typeKey(c);
+				new Setting(contentEl).setName(c).addDropdown(d => {
+					d.addOption('', t('options.type.auto'));
+					for (const type of COLUMN_TYPES) d.addOption(type, t(`options.type.${type}`));
+					d.setValue(key ? this.types[key] : '').onChange(v => {
+						const k = this.typeKey(c);
+						if (k) delete this.types[k];
+						if (v) this.types[c] = v;
+					});
+				});
+			}
+		}
+		new Setting(contentEl)
+			.addButton(b => b.setButtonText(t('options.reset')).setDestructive().onClick(() => void this.finish(null)))
+			.addButton(b => b.setButtonText(t('modal.cancel')).onClick(() => this.close()))
+			.addButton(b => b.setButtonText(t('modal.save')).setCta().onClick(() => void this.finish(this.build())));
+	}
+
+	private typeKey(column: string): string | undefined {
+		const low = column.toLowerCase();
+		return Object.keys(this.types).find(k => k.toLowerCase() === low);
+	}
+
+	private build(): Record<string, unknown> | null {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(this.draft.raw)) if (!MANAGED.includes(k)) out[k] = v;
+		if (this.id) out.id = this.id;
+		if (this.separator) out.listSeparator = this.separator;
+		if (Object.keys(this.types).length) out.types = { ...this.types };
+		return Object.keys(out).length ? out : null;
+	}
+
+	private async finish(value: Record<string, unknown> | null): Promise<void> {
+		this.close();
+		await this.onSave(value);
 	}
 
 	onClose(): void {

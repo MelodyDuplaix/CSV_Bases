@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from '../src/links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference } from '../src/links';
 import { optionsKey, parseSourceOptions } from '../src/options';
 
 describe('références csv:', () => {
@@ -71,6 +71,13 @@ describe('setCsvKey', () => {
 	it('remplace une liste par une liste', () => {
 		const list = 'views: []\ncsv:\n  - "[[a.csv]]"\n  - "[[b.csv]]"\nformulas: {}';
 		expect(setCsvKey(list, ['[[a.csv]]', '[[c.csv]]'])).toBe('csv:\n  - "[[a.csv]]"\n  - "[[c.csv]]"\nviews: []\nformulas: {}');
+	});
+
+	it('place csvOptions après csv, ou à la place de l\'ancienne', () => {
+		const opts = ['csvOptions:', '  listFormat: pipe'];
+		expect(setYamlKey('csv: "a.csv"\nviews: []', 'csvOptions', opts)).toBe('csv: "a.csv"\ncsvOptions:\n  listFormat: pipe\nviews: []');
+		expect(setYamlKey(YAML, 'csvOptions', opts)).toBe('csv: "valise.csv"\ncsvOptions:\n  listFormat: pipe\nviews:\n  - type: table');
+		expect(setYamlKey(YAML, 'csvOptions', null)).toBe('csv: "valise.csv"\nviews:\n  - type: table');
 	});
 
 	it('ajoute ou retire la clé', () => {

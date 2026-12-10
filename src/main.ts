@@ -20,10 +20,10 @@ import {
 import { Patcher, csvKeyOf, patchNewItemMenu, patchOpening, patchPropertyTypes, patchQueryController, patchValueSuggestions, patchWrites } from './patches';
 import { CsvBasesSettingTab, CsvBasesSettings, DEFAULT_SETTINGS } from './settings';
 import { Resolved, Source, SourceItem, SourceRegistry } from './sources';
-import { matchesPath, referencesOf, replaceReference, setCsvKey, splitReference } from './links';
+import { matchesPath, referencesOf, replaceReference, setCsvKey, setYamlKey, splitReference } from './links';
 import { ToolbarButtons } from './toolbar';
 import { setLanguage, t } from './i18n';
-import { ConfirmModal, RowModal, SourceSuggestModal } from './ui/modals';
+import { ConfirmModal, CsvOptionsModal, RowModal, SourceSuggestModal } from './ui/modals';
 
 export default class CsvBasesPlugin extends Plugin {
 	settings: CsvBasesSettings = { ...DEFAULT_SETTINGS };
@@ -314,26 +314,68 @@ export default class CsvBasesPlugin extends Plugin {
 
 	async setSources(base: TFile, links: string[] | null, controller: InternalQueryController | null): Promise<void> {
 		const value = !links || links.length === 0 ? null : links.length === 1 ? links[0] : links;
-		const query = controller?.query;
-		if (base.extension === 'md') {
-			const previous = controller ? this.registry.references(controller) ?? [] : [];
-			if (!(await this.setInlineSources(base, value, previous))) return;
-		} else if (query && query.file === base && typeof query.save === 'function') {
-			if (value === null) delete query.unrecognizedData.csv;
-			else query.unrecognizedData.csv = value;
-			query.save();
-		} else {
-			await this.app.vault.process(base, text => {
-				const data = ((text.trim() ? parseYaml(text) : null) ?? {}) as Record<string, unknown>;
-				delete data.csv;
-				const out = value === null ? data : Object.assign({ csv: value }, data);
-				return Object.keys(out).length ? stringifyYaml(out) : '';
-			});
-		}
+		const ok = await this.setBaseKey(base, controller, 'csv', value, yaml => setCsvKey(yaml, value));
+		if (!ok) return;
 		this.notice(value === null ? t('notice.sourceRemoved') : t('notice.sourceSet', { refs: Array.isArray(value) ? value.join(', ') : value }));
 	}
 
-	private async setInlineSources(note: TFile, value: string | string[] | null, previous: string[]): Promise<boolean> {
+	private async setBaseKey(
+		base: TFile,
+		controller: InternalQueryController | null,
+		key: 'csv' | 'csvOptions',
+		value: unknown,
+		inline: (yaml: string) => string
+	): Promise<boolean> {
+		const query = controller?.query;
+		if (base.extension === 'md') {
+			const previous = controller ? this.registry.references(controller) ?? [] : [];
+			return this.editInlineBase(base, previous, inline);
+		}
+		if (query && query.file === base && typeof query.save === 'function') {
+			if (value === null) delete query.unrecognizedData[key];
+			else query.unrecognizedData[key] = value;
+			query.save();
+			return true;
+		}
+		await this.app.vault.process(base, text => {
+			const data = ((text.trim() ? parseYaml(text) : null) ?? {}) as Record<string, unknown>;
+			const out: Record<string, unknown> = {};
+			if (key === 'csvOptions' && data.csv !== undefined) out.csv = data.csv;
+			if (value !== null) out[key] = value;
+			for (const [k, v] of Object.entries(data)) if (!(k in out) && k !== key) out[k] = v;
+			return Object.keys(out).length ? stringifyYaml(out) : '';
+		});
+		return true;
+	}
+
+	async editOptions(base: TFile, controller: InternalQueryController | null): Promise<void> {
+		const refs = controller ? this.registry.references(controller) ?? [] : await this.readBaseReferences(base);
+		let raw: unknown = controller?.query?.unrecognizedData?.csvOptions;
+		if (!controller && base.extension === 'base') {
+			const text = await this.app.vault.cachedRead(base);
+			raw = ((text.trim() ? parseYaml(text) : null) as Record<string, unknown> | null)?.csvOptions;
+		}
+		const sources = refs
+			.map(ref => this.registry.parseReference(ref, base.path))
+			.map(p => p ? this.registry.getSource(this.registry.idFor(p.file, p.subpath)) : undefined)
+			.filter((s): s is Source => !!s);
+		const columns: string[] = [];
+		for (const src of sources) {
+			for (const h of src.header) if (!columns.some(c => c.toLowerCase() === h.toLowerCase())) columns.push(h);
+		}
+		const draft = {
+			raw: raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {},
+			columns,
+			listSeparator: this.settings.listSeparator
+		};
+		new CsvOptionsModal(this.app, draft, async value => {
+			const entry = value === null ? null : stringifyYaml({ csvOptions: value }).trimEnd().split('\n');
+			const ok = await this.setBaseKey(base, controller, 'csvOptions', value, yaml => setYamlKey(yaml, 'csvOptions', entry));
+			if (ok) this.notice(value === null ? t('notice.optionsRemoved') : t('notice.optionsSaved'));
+		}).open();
+	}
+
+	private async editInlineBase(note: TFile, previous: string[], change: (yaml: string) => string): Promise<boolean> {
 		let status = 'none' as 'ok' | 'none' | 'ambiguous';
 		await this.app.vault.process(note, text => {
 			const scan = scanMarkdown(text, 'base');
@@ -356,7 +398,7 @@ export default class CsvBasesPlugin extends Plugin {
 			}
 			const block = scan.blocks[candidates[0]];
 			status = 'ok';
-			return replaceBlockContent(scan, block, setCsvKey(blockContent(scan, block), value));
+			return replaceBlockContent(scan, block, change(blockContent(scan, block)));
 		});
 		if (status === 'ok') return true;
 		this.notice(status === 'ambiguous'
@@ -460,6 +502,16 @@ export default class CsvBasesPlugin extends Plugin {
 			}
 		});
 		this.addCommand({
+			id: 'edit-csv-options',
+			name: t('command.options'),
+			checkCallback: checking => {
+				const base = this.activeBase();
+				if (!base) return false;
+				if (!checking) void this.editOptions(base, this.activeController(base));
+				return true;
+			}
+		});
+		this.addCommand({
 			id: 'create-base-from-csv',
 			name: t('command.createBase'),
 			callback: async () => {
@@ -487,6 +539,11 @@ export default class CsvBasesPlugin extends Plugin {
 					.setTitle(t('menu.setSource'))
 					.setIcon('lucide-sheet')
 					.onClick(() => void this.pickSource(file, null, 'replace')));
+				menu.addItem(item => item
+					.setSection('action')
+					.setTitle(t('menu.options'))
+					.setIcon('lucide-sliders-horizontal')
+					.onClick(() => void this.editOptions(file, null)));
 			} else if (file.extension === 'csv') {
 				menu.addItem(item => item
 					.setSection('action')

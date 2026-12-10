@@ -102,6 +102,11 @@ export class ToolbarButtons {
 				.setIcon('lucide-x')
 				.setWarning(true)
 				.onClick(() => plugin.setSources(base, null, controller)));
+			menu.addSeparator();
+			menu.addItem(i => i
+				.setTitle(t('toolbar.options'))
+				.setIcon('lucide-sliders-horizontal')
+				.onClick(() => plugin.editOptions(base, controller)));
 		}
 		if (evt) menu.showAtMouseEvent(evt);
 		else if (pos) menu.showAtPosition(pos);
