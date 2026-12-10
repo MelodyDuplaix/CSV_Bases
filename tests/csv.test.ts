@@ -7,6 +7,7 @@ import {
 	frontmatterToRow,
 	headerNames,
 	readTable,
+	rowKey,
 	rowKeys,
 	rowToFrontmatter,
 	sameRow,
@@ -132,6 +133,14 @@ describe('fidélité des écritures', () => {
 		expect(fm).toEqual({ titre: 'A', 'titre 2': 'B' });
 		applyRowChanges(t, 1, fm, { ...fm, 'titre 2': 'C' });
 		expect(t.rows[1]).toEqual(['A', 'C']);
+	});
+
+	it('nomme les lignes sans syntaxe de lien', () => {
+		expect(rowKey('[[Fondation]]')).toBe('Fondation');
+		expect(rowKey('[[Livres/Dune#Résumé]]')).toBe('Dune');
+		expect(rowKey('[[a|Le titre]]')).toBe('Le titre');
+		expect(rowKey('![[image.png]]')).toBe('image.png');
+		expect(rowKey('Voir [site](http://x) : 1/2')).toBe('Voir site - 1-2');
 	});
 
 	it('ne touche pas aux cellules qui n\'ont pas changé', () => {

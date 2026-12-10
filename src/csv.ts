@@ -224,6 +224,17 @@ export function splitList(value: unknown, separator: string): string[] {
 	return cellText(value).split(sep).map(s => s.trim()).filter(Boolean);
 }
 
+export function plainLinks(s: string): string {
+	return s
+		.replace(/!?\[\[([^\]|]*)\|([^\]]*)\]\]/g, '$2')
+		.replace(/!?\[\[([^\]]*)\]\]/g, (_, target: string) => target.split('#')[0].split('/').pop() || target)
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+}
+
+export function rowKey(s: string): string {
+	return sanitize(plainLinks(s));
+}
+
 export function sanitize(s: string): string {
 	return s.replace(/[\\/:*?"<>|#^[\]]/g, '-').trim();
 }
@@ -300,7 +311,7 @@ export function sameRow(a: Frontmatter, b: Frontmatter, columns: string[]): bool
 }
 
 export function rowKeys(body: string[][], keyIndex = 0): { keys: string[]; keyed: boolean } {
-	const keys = body.map(r => sanitize(r[keyIndex] ?? ''));
+	const keys = body.map(r => rowKey(r[keyIndex] ?? ''));
 	const keyed = keys.every(k => k) && new Set(keys).size === keys.length;
 	return { keys, keyed };
 }

@@ -10,6 +10,7 @@ import {
 	headerNames,
 	isListWidget,
 	readTable,
+	rowKey,
 	rowKeys,
 	rowToFrontmatter,
 	sameRow,
@@ -441,8 +442,8 @@ export class SourceRegistry {
 		const i = info.index + 1;
 		if (info.keyed) {
 			const k = info.keyIndex;
-			if (t.rows[i] && sanitize(t.rows[i][k] ?? '') === vf.basename) return i;
-			const found = t.rows.findIndex((r, j) => j > 0 && sanitize(r[k] ?? '') === vf.basename);
+			if (t.rows[i] && rowKey(t.rows[i][k] ?? '') === vf.basename) return i;
+			const found = t.rows.findIndex((r, j) => j > 0 && rowKey(r[k] ?? '') === vf.basename);
 			if (found < 0) throw new Error(tr('error.rowNotFound', { name: vf.basename }));
 			return found;
 		}
@@ -520,7 +521,7 @@ export class SourceRegistry {
 			const fm: Frontmatter = {};
 			fill?.(fm);
 			if (keyed) {
-				const existing = new Set(t.rows.slice(1).map(r => sanitize(r[k] ?? '')));
+				const existing = new Set(t.rows.slice(1).map(r => rowKey(r[k] ?? '')));
 				const base = sanitize(name) || defaultName;
 				let key = base;
 				let n = 2;
